@@ -1,0 +1,47 @@
+[package]
+name = "grimm-desktop"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Git Review, Integration & Merge Manager"
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+eframe = { version = "0.38", features = ["persistence"] }
+egui_extras = { version = "0.38", features = ["image", "svg"] }
+grimm-core.workspace = true
+rfd = "0.18"
+serde_json.workspace = true
+syntect = { version = "5", default-features = false, features = ["parsing", "regex-fancy"] }
+two-face = { version = "0.5", default-features = false, features = ["syntect-fancy"] }
+unicode-segmentation = "1"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+muda = "0.22"
+winit = "0.30"
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+
+[dev-dependencies]
+egui_kittest = { version = "0.38", features = ["eframe", "wgpu"] }
+tempfile.workspace = true
+
+[package.metadata.packager]
+product-name = "Grimm"
+identifier = "br.com.grimm.desktop"
+category = "DeveloperTool"
+binaries = [{ path = "grimm-desktop", main = true }]
+icons = ["bundle/32x32.png", "bundle/128x128.png", "bundle/128x128@2x.png", "bundle/icon.icns", "bundle/icon.ico"]
+
+[package.metadata.packager.deb]
+depends = ["git"]
+
+[package.metadata.packager.macos]
+signing-identity = "-"
+
+[package.metadata.packager.dmg]
+background = "dmg/background.tiff"
+window-size = { width = 660, height = 420 }
+app-position = { x = 180, y = 180 }
+application-folder-position = { x = 480, y = 180 }

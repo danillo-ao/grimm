@@ -1,0 +1,13 @@
+[package]
+name = "grimm-core"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+dirs = "6"
+serde.workspace = true
+serde_json.workspace = true
+similar = "3"
+tempfile.workspace = true
+thiserror = "2"

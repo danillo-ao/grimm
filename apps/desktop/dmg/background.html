@@ -1,0 +1,52 @@
+<!doctype html>
+<!-- Source of background.tiff (SPEC-0006). Regenerate with `make background`. -->
+<html lang="pt-BR">
+  <meta charset="utf-8" />
+  <style>
+    @font-face {
+      font-family: 'IBM Plex Sans';
+      src: url('../assets/fonts/IBMPlexSans-latin.ttf');
+      font-weight: 100 700;
+    }
+    :root {
+      /* The same colors as src/tokens.rs. */
+      --bg: oklch(16.5% 0.002 72);
+      --bg-side: oklch(20% 0.002 72);
+      --bg-raised: oklch(25% 0.002 72);
+      --line: oklch(31% 0.002 72);
+      --text: oklch(93% 0.014 72);
+      --text-soft: oklch(75% 0.01 72);
+      --text-off: oklch(55% 0.008 72);
+      --on-deep: oklch(97% 0.012 72);
+      /* Finder picks black or white for the labels, not us: this tone keeps 4.5:1 on both. */
+      --band: color-mix(in oklch, var(--text-off) 95%, var(--text-soft));
+    }
+    body {
+      margin: 0;
+      width: 660px;
+      height: 420px;
+      overflow: hidden;
+      background: var(--bg);
+    }
+    svg {
+      display: block;
+    }
+    text {
+      font: 600 1.375rem 'IBM Plex Sans';
+      fill: var(--text);
+      text-anchor: middle;
+    }
+  </style>
+  <svg width="660" height="420">
+    <linearGradient id="fade" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="96" y2="248">
+      <stop stop-color="var(--bg-raised)" />
+      <stop offset="1" stop-color="var(--band)" />
+    </linearGradient>
+    <path d="M270 0H390V420H270Z" fill="var(--bg-side)" />
+    <path d="M270.5 0V420M389.5 0V420" stroke="var(--line)" />
+    <path d="M0 96H270C330 96 330 248 390 248H660V284H0Z" fill="url(#fade)" />
+    <!-- Hugeicons ArrowRightDoubleIcon, the accept button of the merge editor. -->
+    <path transform="translate(318 254)" d="M12.5 18C12.5 18 18.5 13.5811 18.5 12C18.5 10.4188 12.5 6 12.5 6M5.5 18C5.5 18 11.5 13.5811 11.5 12C11.5 10.4188 5.5 6 5.5 6" fill="none" stroke="var(--on-deep)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+    <text x="330" y="58">Arraste para instalar</text>
+  </svg>
+</html>

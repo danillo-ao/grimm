@@ -1,0 +1,17 @@
+[package]
+name = "grimm-cli"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "grimm"
+path = "src/main.rs"
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+clap = { version = "4", features = ["derive"] }
+grimm-core.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
