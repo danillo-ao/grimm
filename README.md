@@ -4,7 +4,12 @@
 
 <h1 align="center">GRIMM</h1>
 
-<p align="center"><strong>G</strong>it <strong>R</strong>eview, <strong>I</strong>ntegration &amp; <strong>M</strong>erge <strong>M</strong>anager</p>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/acronym-dark.svg">
+    <img src="docs/images/acronym-light.svg" alt="Git Review, Integration &amp; Merge Manager" width="415">
+  </picture>
+</p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-c41c2c" alt="macOS, Windows e Linux">
@@ -18,36 +23,26 @@
 
 ## Instalação
 
-Baixe o instalador do seu sistema em [Releases](https://github.com/danillo-ao/grimm/releases/latest). A versão 0.1.1 tem só o de macOS com Apple Silicon; nos outros, gere o instalador a partir do código.
+Baixe a versão mais recente na [página de Releases](https://github.com/danillo-ao/grimm/releases/latest). Por enquanto, ela só traz os arquivos de macOS com Apple Silicon. Nos outros sistemas, [gere o instalador a partir do código](#a-partir-do-código).
+
+| Arquivo | O que é |
+| --- | --- |
+| `Grimm_<versão>_aarch64.dmg` | O app, que já traz o comando `grimm` |
+| `grimm-cli_<versão>_aarch64-apple-darwin.tar.gz` | Só o comando `grimm`, para quem não quer o app |
 
 O Grimm precisa do Git 2.31 ou mais novo. O [GitHub CLI](https://cli.github.com) (`gh`) é opcional: só a conexão com a conta do GitHub precisa dele.
 
-Para gerar a partir do código, você também precisa do [Rust](https://rustup.rs) 1.96 ou mais novo e do `make`. No Windows, rode os comandos pelo Git Bash.
+### App no macOS
 
-```bash
-git clone https://github.com/danillo-ao/grimm.git
-cd grimm
-```
+1. Abra o `.dmg` e arraste o **Grimm** para **Aplicações**.
+2. Abra o Grimm. A partir da versão 0.1.1, ele é assinado e notarizado pela Apple. Se o macOS bloquear a 0.1.0, abra **Ajustes do Sistema → Privacidade e Segurança** e clique em **Abrir mesmo assim**.
+3. Para usar o Grimm também no terminal, abra **Configurações → Linha de comando** e clique em **Instalar**.
 
-### App desktop
-
-Gera o instalador do seu sistema em `dist/<versão>/`:
-
-```bash
-make build
-```
-
-| Sistema | Instalador |
-| --- | --- |
-| macOS | `.dmg`: abra e arraste o **Grimm** para **Aplicações** |
-| Windows | `-setup.exe` |
-| Linux | `.deb` ou `.AppImage` |
-
-O `.dmg` das releases é assinado e notarizado pela Apple. O instalador do Windows não é assinado: se o SmartScreen aparecer, clique em **Mais informações → Executar assim mesmo**.
+O app avisa quando há versão nova, e **Configurações** baixa o instalador dela. No terminal, `grimm update` diz se há uma.
 
 ### Comando `grimm`
 
-O app traz a CLI da mesma versão. Para usá-la no terminal, abra **Configurações → Linha de comando** e clique em **Instalar**. O mesmo lugar remove o comando.
+O app instala e remove o comando em **Configurações → Linha de comando**. A exceção é o `.deb`, que já o instala junto com o app.
 
 | Sistema | Onde o comando fica | Ao atualizar o app |
 | --- | --- | --- |
@@ -58,11 +53,33 @@ O app traz a CLI da mesma versão. Para usá-la no terminal, abra **Configuraç�
 
 Se já existir outro `grimm` no lugar, o app pergunta antes de substituí-lo. Desinstalar o app não remove o comando instalado por Configurações: remova-o antes.
 
-Para ter só a CLI, sem o app, instale a partir do código:
+Para ter só o comando no macOS, sem o app, baixe o `.tar.gz` e rode na pasta dele:
 
 ```bash
-make cli
+tar -xzf grimm-cli_*_aarch64-apple-darwin.tar.gz
+sudo mkdir -p /usr/local/bin
+sudo mv grimm /usr/local/bin/
 ```
+
+### A partir do código
+
+Você também precisa do [Rust](https://rustup.rs) 1.96 ou mais novo e do `make`. No Windows, rode os comandos pelo Git Bash.
+
+```bash
+git clone https://github.com/danillo-ao/grimm.git
+cd grimm
+make build
+```
+
+O instalador do seu sistema fica em `dist/<versão>/`:
+
+| Sistema | Instalador |
+| --- | --- |
+| macOS | `.dmg`, que serve só para a sua máquina, sem a [assinatura](specs/SPEC-0022-assinatura-no-macos.md) |
+| Windows | `-setup.exe`, sem assinatura: se o SmartScreen aparecer, clique em **Mais informações → Executar assim mesmo** |
+| Linux | `.deb` ou `.AppImage` |
+
+Para instalar só o comando `grimm`, use `make cli` no lugar de `make build`.
 
 ## Primeiros passos
 
