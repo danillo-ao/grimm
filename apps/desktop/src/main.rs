@@ -14,8 +14,14 @@ mod ui;
 
 use eframe::egui::{Theme, ViewportBuilder, vec2};
 
+// This icon replaces the bundle's in the Dock, and macOS expects the margin of its icon grid.
+#[cfg(target_os = "macos")]
+const ICON: &[u8] = include_bytes!("../../../assets/icon-macos.png");
+#[cfg(not(target_os = "macos"))]
+const ICON: &[u8] = include_bytes!("../bundle/128x128@2x.png");
+
 fn main() -> eframe::Result {
-    let icon = eframe::icon_data::from_png_bytes(include_bytes!("../bundle/128x128@2x.png"));
+    let icon = eframe::icon_data::from_png_bytes(ICON);
     let options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
             .with_app_id("br.com.grimm.desktop")
