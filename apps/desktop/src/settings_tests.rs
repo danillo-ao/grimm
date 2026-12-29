@@ -1,4 +1,4 @@
-//! The settings as the person uses them (SPEC-0013).
+//! The settings as the person uses them (SPEC-0013 and SPEC-0020).
 
 use std::path::Path;
 use std::time::Duration;
@@ -216,6 +216,59 @@ fn spec_0013_ca_09_and_ca_10_an_account_connects_with_a_code_and_leaves_once_con
     click(&mut window, "Desconectar conta");
     wait(&mut window, |w| has(w, "Nenhuma conta conectada"));
     assert!(!account.exists());
+}
+
+#[test]
+fn spec_0020_ca_05_the_command_is_installed_replaced_and_removed_here() {
+    /// The CLI next to the app, which here is this test.
+    struct Bundled(std::path::PathBuf);
+    impl Drop for Bundled {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+    let fixture = Fixture::new();
+    let name = format!("grimm{}", std::env::consts::EXE_SUFFIX);
+    let bundled = Bundled(std::env::current_exe().unwrap().with_file_name(&name));
+    let _ = std::fs::remove_file(&bundled.0);
+    let command = fixture.dir.path().join("config/bin").join(name);
+    let read = || std::fs::read_to_string(&command).unwrap();
+
+    let mut without = window();
+    click(&mut without, "Configurações");
+    wait(&mut without, |w| has(w, "Esta cópia do Grimm veio sem o comando."));
+    assert!(!has(&without, "Instalar"));
+    drop(without);
+
+    std::fs::write(&bundled.0, "deste app").unwrap();
+    let mut window = window();
+    click(&mut window, "Configurações");
+    wait(&mut window, |w| has(w, "Não instalado."));
+    click(&mut window, "Instalar");
+    wait(&mut window, |w| has(w, "Instalado em"));
+    assert!(has(&window, "não está no PATH"));
+    assert_eq!(read(), "deste app");
+
+    click(&mut window, "Remover");
+    click(&mut window, "Voltar");
+    assert!(command.exists());
+    click(&mut window, "Remover");
+    click(&mut window, "Remover comando");
+    wait(&mut window, |w| has(w, "Não instalado."));
+    assert!(!command.exists());
+
+    // It shows up after the page was read.
+    std::fs::write(&command, "de outro").unwrap();
+    click(&mut window, "Instalar");
+    wait(&mut window, |w| has(w, "Não deu certo: já existe outro grimm"));
+    click(&mut window, "Verificar de novo");
+    wait(&mut window, |w| has(w, "Já existe outro grimm em"));
+    click(&mut window, "Substituir");
+    assert!(has(&window, "se perde"));
+    assert_eq!(read(), "de outro");
+    click(&mut window, "Substituir comando");
+    wait(&mut window, |w| has(w, "Instalado em"));
+    assert_eq!(read(), "deste app");
 }
 
 #[test]

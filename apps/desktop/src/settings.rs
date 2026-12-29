@@ -1,4 +1,5 @@
-//! The settings of the app, its updates and the GitHub account (SPEC-0013).
+//! The settings of the app, its updates and the GitHub account (SPEC-0013), and the `grimm` command
+//! (SPEC-0020).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -8,6 +9,7 @@ use std::time::{Duration, Instant};
 use eframe::egui::{
     Align, Context, Label, Layout, OpenUrl, ScrollArea, Sense, TextWrapMode, Ui, UiBuilder, vec2,
 };
+use grimm_core::contexts::cli::domain::{Installation, State};
 use grimm_core::contexts::github::domain::{Account, DEVICE_PAGE};
 use grimm_core::contexts::settings::domain::{Settings, StartSection, UpdatePolicy, Whitespace};
 use grimm_core::contexts::updates::application::current;
@@ -38,6 +40,13 @@ enum Connection {
     Done(Reply<GitHub>),
 }
 
+/// What only happens once it is confirmed.
+enum Risk {
+    Disconnect(String),
+    ReplaceCommand,
+    RemoveCommand,
+}
+
 pub struct SettingsPage {
     pub settings: Settings,
     /// Why the settings could not be read or saved.
@@ -56,8 +65,11 @@ pub struct SettingsPage {
     connecting: Task<Connection>,
     code: Option<String>,
     cancelled: Arc<AtomicBool>,
-    /// The account to disconnect.
-    question: Option<Question<String>>,
+
+    command: Option<Reply<Installation>>,
+    commanding: Task<Reply<Installation>>,
+
+    question: Option<Question<Risk>>,
 }
 
 impl SettingsPage {
@@ -75,6 +87,8 @@ impl SettingsPage {
             connecting: Task::default(),
             code: None,
             cancelled: Arc::default(),
+            command: None,
+            commanding: Task::default(),
             question: None,
         };
         page.read();
@@ -117,6 +131,15 @@ impl SettingsPage {
             self.github = None;
             self.connecting.start(ctx, |answer| answer(Connection::Done(backend::github())));
         }
+        self.run_command(ctx, backend::command);
+    }
+
+    /// Asks about the `grimm` command or changes it, one at a time.
+    fn run_command(&mut self, ctx: &Context, run: impl FnOnce() -> Reply<Installation> + Send + 'static) {
+        if !self.commanding.is_running() {
+            self.command = None;
+            self.commanding.start(ctx, |answer| answer(run()));
+        }
     }
 
     /// Runs on every frame, whatever is on screen.
@@ -126,6 +149,9 @@ impl SettingsPage {
                 Ok(update) => (self.update, self.update_failure) = (update, None),
                 Err(message) => self.update_failure = Some(message),
             }
+        }
+        while let Some(command) = self.commanding.poll() {
+            self.command = Some(command);
         }
         while let Some(login) = self.asking.poll() {
             self.login = login;
@@ -181,7 +207,11 @@ impl SettingsPage {
                     }
                     panel(ui, "Aplicativo", 0.0, |ui| application(ui, &mut edited));
                     panel(ui, "Atualizações", 0.0, |ui| self.updates(ui, &mut edited));
-                    panel(ui, "Linha de comando", 0.0, |ui| command_line(ui, &mut edited));
+                    panel(ui, "Linha de comando", 0.0, |ui| {
+                        self.command(ui);
+                        rule(ui);
+                        command_line(ui, &mut edited);
+                    });
                     panel(ui, "GitHub", 0.0, |ui| self.account(ui));
                     ui.add_space(SPACE_4);
                 });
@@ -193,12 +223,79 @@ impl SettingsPage {
                 Err(message) => self.failure = Some(message),
             }
         }
-        if let Some(login) = confirm(ui.ctx(), &mut self.question) {
-            self.github = None;
-            self.connecting.start(ui.ctx(), move |answer| {
-                answer(Connection::Done(backend::disconnect_github(&login)));
-            });
+        match confirm(ui.ctx(), &mut self.question) {
+            Some(Risk::Disconnect(login)) => {
+                self.github = None;
+                self.connecting.start(ui.ctx(), move |answer| {
+                    answer(Connection::Done(backend::disconnect_github(&login)));
+                });
+            }
+            Some(Risk::ReplaceCommand) => self.run_command(ui.ctx(), || backend::install_command(true)),
+            Some(Risk::RemoveCommand) => self.run_command(ui.ctx(), backend::uninstall_command),
+            None => {}
         }
+    }
+
+    fn command(&mut self, ui: &mut Ui) {
+        const NAME: &str = "Comando grimm no terminal";
+        let Installation { path, state } = match self.command.clone() {
+            None => return row(ui, NAME, "Aguarde.", |_| {}),
+            Some(Err(message)) => {
+                return row(ui, NAME, &format!("Não deu certo: {message}."), |ui| {
+                    if ui.add(Button::text("Verificar de novo")).clicked() {
+                        self.run_command(ui.ctx(), backend::command);
+                    }
+                });
+            }
+            Some(Ok(installation)) => installation,
+        };
+        let path = path.display();
+        let detail = match state {
+            State::Unavailable => "Esta cópia do Grimm veio sem o comando.".into(),
+            State::Packaged => format!("Veio com o pacote do sistema, em {path}."),
+            State::Missing if cfg!(target_os = "macos") => {
+                format!("Não instalado. Vai ficar em {path}, e o macOS pode pedir a sua senha.")
+            }
+            State::Missing => format!("Não instalado. Vai ficar em {path}."),
+            State::Installed { on_path: true } => format!("Instalado em {path}."),
+            State::Installed { on_path: false } => format!(
+                "Instalado em {path}, mas a pasta não está no PATH. Entre de novo na sua conta do \
+                 computador ou adicione a pasta ao PATH."
+            ),
+            State::Taken => format!("Já existe outro grimm em {path}, de outra versão ou de outro programa."),
+        };
+        row(ui, NAME, &detail, |ui| match state {
+            State::Unavailable | State::Packaged => {}
+            State::Missing => {
+                if ui.add(Button::text("Instalar")).clicked() {
+                    self.run_command(ui.ctx(), || backend::install_command(false));
+                }
+            }
+            State::Installed { .. } => {
+                if ui.add(Button::text("Remover")).clicked() {
+                    self.question = Some(Question {
+                        title: "Remover o comando grimm?".into(),
+                        body: "O terminal deixa de encontrar o grimm. Os projetos e as configurações \
+                               continuam, e dá para instalar de novo aqui."
+                            .into(),
+                        confirm: "Remover comando",
+                        danger: true,
+                        action: Risk::RemoveCommand,
+                    });
+                }
+            }
+            State::Taken => {
+                if ui.add(Button::text("Substituir")).clicked() {
+                    self.question = Some(Question {
+                        title: "Substituir o grimm que já existe?".into(),
+                        body: format!("O que está em {path} se perde, e o comando deste app entra no lugar."),
+                        confirm: "Substituir comando",
+                        danger: true,
+                        action: Risk::ReplaceCommand,
+                    });
+                }
+            }
+        });
     }
 
     fn updates(&mut self, ui: &mut Ui, edited: &mut Settings) {
@@ -305,7 +402,7 @@ impl SettingsPage {
                             ),
                             confirm: "Desconectar conta",
                             danger: true,
-                            action: login,
+                            action: Risk::Disconnect(login),
                         });
                     }
                     if !confirmed {

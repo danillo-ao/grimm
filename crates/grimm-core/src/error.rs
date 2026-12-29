@@ -63,6 +63,12 @@ pub enum Error {
     GhOutdated,
     #[error("gh: {0}")]
     Gh(String),
+    #[error("esta cópia do Grimm veio sem o comando grimm")]
+    CommandMissing,
+    #[error("já existe outro grimm em {}", .0.display())]
+    CommandTaken(PathBuf),
+    #[error("mova o Grimm para a pasta Aplicações e abra-o de lá antes de instalar o comando")]
+    TemporaryApp,
     #[error("{0}")]
     Io(#[from] std::io::Error),
 }

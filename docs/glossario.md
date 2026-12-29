@@ -15,6 +15,7 @@
 | Resumo | `Summary` | Os números do projeto ativo que o desktop mostra em gráficos |
 | Semana | `Summary::weeks` | Janela de sete dias; a última termina no fim do dia de hoje |
 | Configurações | `settings::Settings` | O que a pessoa escolheu para a CLI e o desktop |
+| Comando | `cli::Installation` | O programa `grimm` que o terminal encontra; o app o instala a partir da CLI que traz consigo |
 | Ajustes do merge | `merge::Settings` | Como o editor de merge mostra e compara; ficam só no desktop |
 | Conta | `Account` | A conta do GitHub conectada no `gh` |
 | Perfil | `Profile` | O que o GitHub resume de uma conta: a pessoa, as contribuições e os repositórios em destaque |

@@ -5,6 +5,9 @@ use std::sync::atomic::AtomicBool;
 
 use chrono::{Days, Local, NaiveTime};
 use grimm_core::Error;
+use grimm_core::contexts::cli::application::{self as cli, CommandFolder};
+use grimm_core::contexts::cli::domain::Installation;
+use grimm_core::contexts::cli::infrastructure::user_folder;
 use grimm_core::contexts::github::application::Accounts;
 use grimm_core::contexts::github::domain::{Account, Profile};
 use grimm_core::contexts::github::infrastructure::GhCli;
@@ -159,6 +162,18 @@ pub fn settings() -> Reply<Settings> {
 
 pub fn save_settings(settings: &Settings) -> Reply<()> {
     user_settings().and_then(|s| s.save(settings)).map_err(message)
+}
+
+pub fn command() -> Reply<Installation> {
+    user_folder().and_then(|f| f.find()).map_err(message)
+}
+
+pub fn install_command(replace: bool) -> Reply<Installation> {
+    user_folder().and_then(|f| cli::install(&f, replace)).map_err(message)
+}
+
+pub fn uninstall_command() -> Reply<Installation> {
+    user_folder().and_then(|f| cli::uninstall(&f)).map_err(message)
 }
 
 pub fn newer_version() -> Reply<Option<Version>> {

@@ -1,3 +1,4 @@
+pub mod cli;
 pub mod github;
 pub mod merge;
 pub mod repository;

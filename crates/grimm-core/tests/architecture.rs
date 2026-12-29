@@ -6,7 +6,7 @@ use std::path::Path;
 #[test]
 fn layers_only_depend_inwards() {
     let contexts = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/contexts");
-    let names = ["workspace", "repository", "merge", "settings", "updates", "github"];
+    let names = ["workspace", "repository", "merge", "settings", "updates", "github", "cli"];
     for context in names {
         let read = |layer: &str| fs::read_to_string(contexts.join(context).join(layer)).unwrap();
         let (mut domain, application) = (read("domain.rs"), read("application.rs"));

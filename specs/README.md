@@ -27,3 +27,4 @@ Fonte da verdade do comportamento do Grimm.
 | [SPEC-0017](SPEC-0017-lista-de-tags.md) | Lista de tags | Repository (desktop) | Implementada |
 | [SPEC-0018](SPEC-0018-lista-de-branches.md) | Lista de branches | Repository (desktop) | Implementada |
 | [SPEC-0019](SPEC-0019-cor-da-marca.md) | Cor da marca e cor de atenção | Desktop | Implementada |
+| [SPEC-0020](SPEC-0020-instalar-o-comando.md) | Instalar o comando `grimm` pelo app | CLI | Implementada |

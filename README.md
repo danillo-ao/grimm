@@ -25,7 +25,7 @@ git clone git@github.com:danillo-ao/grimm.git
 cd grimm
 ```
 
-**CLI:** instala o comando `grimm`.
+**CLI:** o app traz o comando `grimm`. Instale-o em **Configurações → Linha de comando**; no `.deb`, ele já vem instalado. Sem o app, instale a partir do código:
 
 ```bash
 make cli
@@ -114,7 +114,7 @@ Quando um merge, rebase, cherry-pick ou revert parar em conflito:
 | Commits, Tags e Remotes | Listas com busca; commits e tags abrem os detalhes do commit |
 | Stashes | Guarda, aplica, aplica e remove, exclui ou cria uma branch a partir do stash |
 | Perfil do GitHub | Contribuições e repositórios da conta conectada. Só aparece com a conta conectada |
-| Configurações | Comportamento do app e da CLI, atualizações e conta do GitHub |
+| Configurações | Comportamento do app e da CLI, instalação do comando `grimm`, atualizações e conta do GitHub |
 
 ## Linha de comando
 

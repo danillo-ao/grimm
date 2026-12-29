@@ -32,6 +32,7 @@ tools: ## Instala em target/tools o empacotador usado pelo build
 	cargo install --locked --root target/tools cargo-packager --version 0.11.8
 
 dev: ## Abre o app desktop
+	cargo build -p grimm-cli
 	cargo run -p grimm-desktop
 
 cli: ## Instala a CLI "grimm" a partir deste código

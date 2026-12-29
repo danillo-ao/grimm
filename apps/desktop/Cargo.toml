@@ -31,7 +31,7 @@ tempfile.workspace = true
 product-name = "Grimm"
 identifier = "br.com.grimm.desktop"
 category = "DeveloperTool"
-binaries = [{ path = "grimm-desktop", main = true }]
+binaries = [{ path = "grimm-desktop", main = true }, { path = "grimm" }]
 icons = ["bundle/32x32.png", "bundle/128x128.png", "bundle/128x128@2x.png", "bundle/icon.icns", "bundle/icon.ico"]
 
 [package.metadata.packager.deb]
