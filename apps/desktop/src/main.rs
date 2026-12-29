@@ -4,12 +4,19 @@
 
 mod app;
 mod backend;
+mod insights;
+mod inspector;
 mod merge;
+mod profile;
+mod projects;
 mod sections;
+mod settings;
+mod summary;
 mod task;
 #[cfg(test)]
 mod tests;
 mod tokens;
+mod tree;
 mod ui;
 
 use eframe::egui::{Theme, ViewportBuilder, vec2};

@@ -4,6 +4,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+use crate::program::hide_window;
 use crate::{Error, Result};
 
 /// Splits on the unit separator; free text goes last so it can contain anything.
@@ -55,11 +56,13 @@ impl Git<'_> {
     }
 
     fn output(&self, args: &[&str], input: Option<&[u8]>) -> Result<Output> {
+        // `stash` cleans untracked files with a `:/` of its own, which would be taken for a file name.
+        let pathspecs = if args[0] == "stash" { "--no-literal-pathspecs" } else { "--literal-pathspecs" };
         let mut command = Command::new("git");
         command
             .arg("-C")
             .arg(self.root)
-            .args(["--literal-pathspecs", "-c", "core.quotepath=false"])
+            .args([pathspecs, "-c", "core.quotepath=false"])
             .args(args)
             .env("LC_ALL", "C")
             .env("GIT_TERMINAL_PROMPT", "0")
@@ -69,12 +72,7 @@ impl Git<'_> {
             .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            command.creation_flags(CREATE_NO_WINDOW);
-        }
+        hide_window(&mut command);
         let mut child = command.spawn().map_err(|e| match e.kind() {
             std::io::ErrorKind::NotFound => Error::GitMissing,
             _ => Error::Io(e),

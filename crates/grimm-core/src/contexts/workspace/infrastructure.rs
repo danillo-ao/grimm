@@ -1,5 +1,4 @@
 use std::fs::{self, File};
-use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -7,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use super::application::{RepositoryLocator, WorkspaceStore, Workspaces};
 use super::domain::{Project, Workspace};
 use crate::git::Git;
-use crate::{Error, Result};
+use crate::{Error, Result, config};
 
 #[derive(Default, Serialize, Deserialize)]
 struct StoredWorkspace {
@@ -27,13 +26,9 @@ impl JsonWorkspaceStore {
 
 impl WorkspaceStore for JsonWorkspaceStore {
     fn load(&self) -> Result<Workspace> {
-        let bytes = match fs::read(self.file()) {
-            Ok(bytes) => bytes,
-            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Workspace::default()),
-            Err(e) => return Err(e.into()),
-        };
-        let stored: StoredWorkspace = serde_json::from_slice(&bytes)
-            .map_err(|e| Error::CorruptWorkspace { path: self.file(), reason: e.to_string() })?;
+        let file = self.file();
+        let stored: StoredWorkspace =
+            config::read(&file, |reason| Error::CorruptWorkspace { path: file.clone(), reason })?;
         Ok(Workspace::restore(stored.projects, stored.active))
     }
 
@@ -47,9 +42,7 @@ impl WorkspaceStore for JsonWorkspaceStore {
             projects: workspace.projects().to_vec(),
             active: workspace.active().map(|p| p.root.clone()),
         };
-        let mut temp = tempfile::NamedTempFile::new_in(&self.dir)?;
-        temp.write_all(&serde_json::to_vec_pretty(&stored).map_err(std::io::Error::from)?)?;
-        temp.persist(self.file()).map_err(|e| e.error)?;
+        config::write(&self.file(), &stored)?;
         Ok(workspace)
     }
 }
@@ -73,9 +66,5 @@ impl RepositoryLocator for GitLocator {
 
 /// The workspace shared by the CLI and the desktop app.
 pub fn user_workspaces() -> Result<Workspaces<JsonWorkspaceStore, GitLocator>> {
-    let dir = std::env::var_os("GRIMM_CONFIG_DIR")
-        .map(PathBuf::from)
-        .or_else(|| dirs::config_dir().map(|d| d.join("grimm")))
-        .ok_or_else(|| std::io::Error::new(ErrorKind::NotFound, "pasta de configuração não encontrada"))?;
-    Ok(Workspaces { store: JsonWorkspaceStore { dir }, locator: GitLocator })
+    Ok(Workspaces { store: JsonWorkspaceStore { dir: config::dir()? }, locator: GitLocator })
 }

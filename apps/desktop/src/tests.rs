@@ -1,5 +1,14 @@
 //! The app as the person uses it, over real repositories.
 
+#[path = "lists_tests.rs"]
+mod lists;
+#[path = "profile_tests.rs"]
+mod profile;
+#[path = "../../../crates/grimm-core/tests/support/releases.rs"]
+mod releases;
+#[path = "settings_tests.rs"]
+mod settings;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -52,7 +61,13 @@ impl Fixture {
         let turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
         let dir = TempDir::new().unwrap();
         // SAFETY: tests take turns, and the variable is only read through the standard library.
-        unsafe { std::env::set_var("GRIMM_CONFIG_DIR", dir.path().join("config")) };
+        unsafe {
+            std::env::set_var("GRIMM_CONFIG_DIR", dir.path().join("config"));
+            // Nothing listens there: a test only finds the releases it serves.
+            std::env::set_var("GRIMM_RELEASES_URL", "http://127.0.0.1:9/releases");
+            // The account of whoever runs the tests stays out of them.
+            std::env::set_var("GH_CONFIG_DIR", dir.path().join("gh-config"));
+        }
         Self { dir, _turn: turn }
     }
 
@@ -106,6 +121,17 @@ fn has(window: &Window, label: &str) -> bool {
 fn click(window: &mut Window, label: &str) {
     window.get_by_label(label).click();
     window.run_steps(3);
+}
+
+/// Opens the list of projects.
+fn projects(window: &mut Window) {
+    window.get_by_label_contains("Trocar de projeto").click();
+    window.run_steps(3);
+}
+
+fn switch(window: &mut Window, name: &str) {
+    projects(window);
+    click(window, name);
 }
 
 fn press(window: &mut Window, modifiers: Modifiers, key: Key) {
@@ -280,13 +306,14 @@ fn spec_0008_ca_05_only_the_active_project_is_on_screen() {
     let mut window = window();
     wait(&mut window, |w| has(w, "so-beta.txt"));
     for (from, to) in [("beta", "alfa"), ("alfa", "beta")] {
-        window.query_all_by_label(to).next().unwrap().click();
+        window.get_by_label_contains("Trocar de projeto").click();
+        window.run_steps(3);
+        window.get_by_label(to).click();
         let start = Instant::now();
         while !has(&window, &format!("so-{to}.txt")) {
             assert!(start.elapsed() < Duration::from_secs(20));
             window.step();
-            // The name is in the list and, once it is the active one, at the top of the page.
-            let active = window.query_all_by_label(to).count() > 1;
+            let active = has(&window, &format!("Trocar de projeto: {to}"));
             assert!(!active || !has(&window, &format!("so-{from}.txt")));
         }
         assert!(!has(&window, &format!("so-{from}.txt")));
@@ -387,4 +414,282 @@ fn a_right_click_acts_on_the_change_under_it() {
     click(&mut window, "Ficar só com desconto");
     click(&mut window, "Resultado, editável");
     assert!(result(&mut window).contains("linha 29\ntrinta deles\nlinha 31"));
+}
+
+/// A project with one commit and `messages.len()` stashes, the last message on top.
+fn stashed(fixture: &Fixture, messages: &[&str]) -> PathBuf {
+    let root = fixture.repository("loja");
+    std::fs::write(root.join("a.txt"), "um\n").unwrap();
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "-qm", "Base"]);
+    for message in messages {
+        std::fs::write(root.join("a.txt"), message).unwrap();
+        git(&root, &["stash", "push", "-qm", message]);
+    }
+    root
+}
+
+fn stashes(root: &Path) -> usize {
+    git(root, &["stash", "list"]).lines().count()
+}
+
+#[test]
+fn spec_0009_ca_06_the_summary_is_about_the_active_project() {
+    let fixture = Fixture::new();
+    stashed(&fixture, &[]);
+    let other = fixture.repository("outra");
+    std::fs::write(other.join("novo.txt"), "").unwrap();
+    let mut window = window();
+    wait(&mut window, |w| has(w, "novo.txt"));
+    click(&mut window, "Resumo");
+    assert!(has(&window, "Não rastreado: 1"));
+    assert!(has(&window, "Nenhum commit nas últimas 12 semanas."));
+
+    switch(&mut window, "loja");
+    wait(&mut window, |w| has(w, "Nada alterado desde o último commit."));
+    click(&mut window, "Resumo");
+    assert!(has(&window, ": 1 commit") && has(&window, "Ana: 1") && has(&window, "Até 7 dias: 1"));
+    assert!(!has(&window, "Não rastreado"));
+}
+
+#[test]
+fn spec_0010_ca_07_a_stash_is_only_dropped_once_confirmed() {
+    let fixture = Fixture::new();
+    let root = stashed(&fixture, &["primeiro", "segundo"]);
+    let mut window = window();
+    wait(&mut window, |w| has(w, "Stashes 2"));
+    click(&mut window, "Stashes 2");
+    let ask = |window: &mut Window| {
+        click(window, "Mais ações de stash@{1}");
+        click(window, "Excluir");
+        assert!(has(window, "As alterações guardadas em “On main: primeiro” se perdem."));
+    };
+    ask(&mut window);
+    click(&mut window, "Voltar");
+    assert_eq!(stashes(&root), 2);
+    ask(&mut window);
+    click(&mut window, "Excluir stash");
+    wait(&mut window, |w| has(w, "Stashes 1"));
+    assert!(git(&root, &["stash", "list"]).contains("segundo"));
+}
+
+#[test]
+fn spec_0010_changes_go_to_a_stash_and_come_back_in_a_branch() {
+    let fixture = Fixture::new();
+    let root = stashed(&fixture, &[]);
+    std::fs::write(root.join("novo.txt"), "novo").unwrap();
+    let mut window = window();
+    wait(&mut window, |w| has(w, "Stashes 0"));
+    click(&mut window, "Stashes 0");
+    click(&mut window, "Guardar alterações");
+    say(&mut window, Event::Text("rascunho".into()));
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    wait(&mut window, |w| has(w, "On main: rascunho"));
+    assert!(!root.join("novo.txt").exists());
+
+    click(&mut window, "Mais ações de stash@{0}");
+    click(&mut window, "Criar branch");
+    // An empty name is not an answer.
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    assert_eq!(stashes(&root), 1);
+    click(&mut window, "Voltar");
+    click(&mut window, "Mais ações de stash@{0}");
+    click(&mut window, "Criar branch");
+    say(&mut window, Event::Text("volta".into()));
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    wait(&mut window, |w| has(w, "novo.txt") && has(w, "Stashes 0"));
+    assert_eq!(git(&root, &["branch", "--show-current"]).trim(), "volta");
+}
+
+#[test]
+fn spec_0010_ca_05_a_stash_that_conflicts_leads_to_the_conflicts() {
+    let fixture = Fixture::new();
+    let root = stashed(&fixture, &["guardado"]);
+    std::fs::write(root.join("a.txt"), "outro\n").unwrap();
+    git(&root, &["commit", "-qam", "Outro"]);
+    let mut window = window();
+    wait(&mut window, |w| has(w, "Stashes 1"));
+    click(&mut window, "Stashes 1");
+    click(&mut window, "Aplicar e remover");
+    wait(&mut window, |w| has(w, "Resolver"));
+    assert!(has(&window, "o stash foi aplicado com conflitos e continua guardado"));
+    assert_eq!(stashes(&root), 1);
+}
+
+/// `main` with a merge of `feature`, and one commit that `origin/main` does not have.
+fn merged(fixture: &Fixture) -> PathBuf {
+    let root = fixture.repository("loja");
+    let commit = |file: &str, text: &str, message: &str| {
+        std::fs::write(root.join(file), text).unwrap();
+        git(&root, &["add", "."]);
+        git(&root, &["commit", "-qm", message]);
+    };
+    commit("a.txt", "um\n", "Base");
+    git(&root, &["checkout", "-qb", "feature"]);
+    commit("src/deles.txt", "dois\n", "Deles");
+    git(&root, &["checkout", "-q", "main"]);
+    commit("a.txt", "outro\n", "Nosso");
+    git(&root, &["merge", "-q", "--no-ff", "-m", "Junta", "feature"]);
+    // A remote as the last fetch left it, without the network.
+    git(&root, &["config", "remote.origin.url", "https://example.com/loja.git"]);
+    git(&root, &["config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*"]);
+    git(&root, &["update-ref", "refs/remotes/origin/main", "main"]);
+    git(&root, &["branch", "-q", "--set-upstream-to=origin/main", "main"]);
+    commit("a.txt", "local\n", "Só aqui");
+    root
+}
+
+#[test]
+fn spec_0011_ca_09_a_commit_of_the_tree_opens_its_files_and_its_diff() {
+    let fixture = Fixture::new();
+    merged(&fixture);
+    let mut window = window();
+    wait(&mut window, |w| has(w, "Commits 5"));
+    click(&mut window, "Árvore");
+    wait(&mut window, |w| has(w, "Ver o merge"));
+    assert!(has(&window, "Deles") && has(&window, "Só aqui"));
+
+    window.get_by_label_contains("Ver o merge").click();
+    window.run_steps(3);
+    wait(&mut window, |w| has(w, "src/deles.txt, adicionado, +1 −0"));
+    assert!(has(&window, "+dois") && !has(&window, "+outro"));
+    // From the merge to its first parent.
+    window.get_all_by_label_contains("Ver o pai").next().unwrap().click();
+    window.run_steps(3);
+    wait(&mut window, |w| has(w, "a.txt, modificado, +1 −1"));
+    assert!(has(&window, "+outro") && has(&window, "-um"));
+    click(&mut window, "Fechar");
+    assert!(!has(&window, "+outro"));
+}
+
+#[test]
+fn spec_0011_ca_13_fetching_shows_the_new_distance_or_why_it_failed() {
+    let fixture = Fixture::new();
+    let root = merged(&fixture);
+    let origin = fixture.dir.path().join("origem");
+    git(&root, &["clone", "-q", "--bare", ".", origin.to_str().unwrap()]);
+    git(&root, &["config", "remote.origin.url", origin.to_str().unwrap()]);
+    let mut window = window();
+    wait(&mut window, |w| has(w, "main, 1 à frente de origin/main"));
+    click(&mut window, "Buscar dos remotes");
+    wait(&mut window, |w| has(w, "main, em dia com origin/main. Última busca em"));
+
+    std::fs::remove_dir_all(&origin).unwrap();
+    click(&mut window, "Buscar dos remotes");
+    wait(&mut window, |w| has(w, "git fetch: fatal:"));
+    assert!(!has(&window, "Buscando dos remotes"));
+}
+
+#[test]
+fn spec_0011_ca_10_the_page_says_how_far_the_branch_is_and_branches_are_compared() {
+    let fixture = Fixture::new();
+    merged(&fixture);
+    let mut window = window();
+    wait(&mut window, |w| has(w, "main, 1 à frente de origin/main"));
+    click(&mut window, "Branches 3");
+    assert!(has(&window, "integrada, 3 atrás") || has(&window, "integrada, 2 atrás"));
+    click(&mut window, "Comparar main");
+    click(&mut window, "Comparar com origin/main");
+    wait(&mut window, |w| has(w, "Só em main (1)"));
+    assert!(has(&window, "Só em origin/main (0)") && has(&window, "+local"));
+}
+
+#[test]
+fn spec_0012_ca_07_the_insights_are_about_the_active_project() {
+    let fixture = Fixture::new();
+    merged(&fixture);
+    fixture.repository("vazia");
+    let mut window = window();
+    wait(&mut window, |w| has(w, "Commits 0"));
+    click(&mut window, "Análises");
+    wait(&mut window, |w| has(w, "0 commits e 0 arquivos no HEAD"));
+
+    switch(&mut window, "loja");
+    wait(&mut window, |w| has(w, "main, 1 à frente"));
+    click(&mut window, "Análises");
+    wait(&mut window, |w| has(w, "5 commits e 2 arquivos no HEAD"));
+    assert!(has(&window, "Ana, +4 −2: 4") && has(&window, "a.txt: 3") && has(&window, ".txt: 2"));
+}
+
+#[test]
+fn spec_0015_ca_01_the_switcher_tells_projects_with_the_same_name_apart() {
+    let fixture = Fixture::new();
+    fixture.repository("estudos/api");
+    let mut alone = window();
+    wait(&mut alone, |w| has(w, "Commits 0"));
+    alone.get_by_label("Trocar de projeto: api");
+    drop(alone);
+
+    fixture.repository("trabalho/api");
+    let mut twins = window();
+    wait(&mut twins, |w| has(w, "Commits 0"));
+    twins.get_by_label("Trocar de projeto: api, em trabalho");
+}
+
+#[test]
+fn spec_0015_ca_04_a_project_is_chosen_with_the_keyboard_alone() {
+    let fixture = Fixture::new();
+    for name in ["alfa", "beta", "gama"] {
+        fixture.repository(name);
+    }
+    let mut window = window();
+    wait(&mut window, |w| has(w, "Commits 0"));
+    projects(&mut window);
+    assert_eq!(focused(&window).as_deref(), Some("Buscar projeto"));
+    say(&mut window, Event::Text("nada".into()));
+    assert!(has(&window, "Nada corresponde a “nada”."));
+    press(&mut window, Modifiers::COMMAND, Key::A);
+    say(&mut window, Event::Text("BET".into()));
+    assert!(!has(&window, "Fechar alfa"));
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    wait(&mut window, |w| has(w, "Trocar de projeto: beta"));
+    assert!(!has(&window, "Buscar projeto"));
+
+    // It starts at the active one, and stops at the ends.
+    wait(&mut window, |w| has(w, "Commits 0"));
+    projects(&mut window);
+    for _ in 0..3 {
+        press(&mut window, Modifiers::NONE, Key::ArrowDown);
+    }
+    for _ in 0..2 {
+        press(&mut window, Modifiers::NONE, Key::ArrowUp);
+    }
+    press(&mut window, Modifiers::NONE, Key::Enter);
+    wait(&mut window, |w| has(w, "Trocar de projeto: alfa"));
+
+    projects(&mut window);
+    press(&mut window, Modifiers::NONE, Key::Escape);
+    assert!(!has(&window, "Buscar projeto"));
+    assert_eq!(focused(&window).as_deref(), Some("Trocar de projeto: alfa"));
+}
+
+#[test]
+fn spec_0015_ca_05_closing_another_project_leaves_the_page_alone() {
+    let fixture = Fixture::new();
+    fixture.repository("alfa");
+    fixture.repository("beta");
+    let mut window = window();
+    wait(&mut window, |w| has(w, "Commits 0"));
+    click(&mut window, "Tags 0");
+    projects(&mut window);
+    click(&mut window, "Fechar alfa");
+    wait(&mut window, |w| !has(w, "Fechar alfa"));
+    assert!(has(&window, "Fechar beta") && has(&window, "Buscar projeto"));
+    assert!(has(&window, "Trocar de projeto: beta") && has(&window, "Buscar em tags"));
+    assert_eq!(backend::projects().unwrap().len(), 1);
+}
+
+#[test]
+fn spec_0015_ca_06_without_an_active_project_the_page_lists_the_open_ones() {
+    let fixture = Fixture::new();
+    fixture.repository("alfa");
+    fixture.repository("beta");
+    let mut window = window();
+    wait(&mut window, |w| has(w, "Commits 0"));
+    projects(&mut window);
+    click(&mut window, "Fechar beta");
+    wait(&mut window, |w| has(w, "Escolha um projeto"));
+    press(&mut window, Modifiers::NONE, Key::Escape);
+    click(&mut window, "alfa");
+    wait(&mut window, |w| has(w, "Trocar de projeto: alfa"));
 }

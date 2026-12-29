@@ -6,7 +6,8 @@ use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{
     self, Align, Align2, Color32, ComboBox, Context, CornerRadius, FontData, FontDefinitions, FontFamily,
     FontTweak, Frame, Id, Image, ImageSource, Layout, Margin, Modal, Popup, PopupCloseBehavior, Rect,
-    Response, RichText, Role, Sense, Stroke, StrokeKind, TextStyle, Ui, Vec2, Widget, WidgetInfo, vec2,
+    Response, RichText, Role, Sense, Stroke, StrokeKind, TextEdit, TextStyle, Ui, Vec2, Widget, WidgetInfo,
+    vec2,
 };
 
 use crate::tokens::*;
@@ -125,6 +126,36 @@ pub fn line(ui: &mut Ui, content: impl Into<egui::WidgetText>) -> Response {
     ui.add(egui::Label::new(content).truncate())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Toward {
+    Right,
+    Bottom,
+}
+
+/// A rounded rectangle that goes from one color to the other. It cannot have a stroke of its own.
+pub fn gradient(
+    ctx: &Context,
+    rect: Rect,
+    radius: impl Into<CornerRadius>,
+    colors: Fade,
+    toward: Toward,
+) -> egui::epaint::RectShape {
+    // Two texels, sampled from the center of one to the center of the other: the GPU blends the rest.
+    let (size, uv) = match toward {
+        Toward::Right => ([2, 1], [(0.25, 0.5), (0.75, 0.5)]),
+        Toward::Bottom => ([1, 2], [(0.5, 0.25), (0.5, 0.75)]),
+    };
+    let id = Id::unique(("gradient", colors, toward));
+    let texture = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)).unwrap_or_else(|| {
+        let image = egui::ColorImage::new(size, colors.to_vec());
+        let texture = ctx.load_texture("gradient", image, egui::TextureOptions::LINEAR);
+        ctx.data_mut(|d| d.insert_temp(id, texture.clone()));
+        texture
+    });
+    let uv = Rect::from_min_max(uv[0].into(), uv[1].into());
+    egui::epaint::RectShape::filled(rect, radius, Color32::WHITE).with_texture(texture.id(), uv)
+}
+
 pub fn focus_ring(ui: &Ui, rect: Rect, response: &Response) {
     if response.has_focus() {
         let stroke = Stroke::new(2.0, FOCUS);
@@ -138,6 +169,8 @@ pub enum Look {
     #[default]
     Plain,
     Danger,
+    /// Part of a group, which draws the outline.
+    Joined,
 }
 
 /// With text, with an icon, or both. `label` names the ones that have no text.
@@ -186,11 +219,19 @@ impl Widget for Button<'_> {
         let over = response.hovered();
         let (fill, border, color) = match self.look {
             _ if !enabled && bare => (Color32::TRANSPARENT, Color32::TRANSPARENT, LINE_STRONG),
+            Look::Joined if !enabled => (Color32::TRANSPARENT, Color32::TRANSPARENT, TEXT_OFF),
             _ if !enabled => (BG_SIDE, Color32::TRANSPARENT, TEXT_OFF),
             Look::Primary if over && !down => (PRIMARY_HOVER, Color32::TRANSPARENT, ON_PRIMARY),
             Look::Primary => (PRIMARY, Color32::TRANSPARENT, ON_PRIMARY),
-            Look::Danger if over => (CRIMSON_DEEP, ON_DEEP, ON_DEEP),
-            Look::Danger => (CRIMSON_DEEP, Color32::TRANSPARENT, ON_DEEP),
+            Look::Danger if over && !down => (ALERT_WORD, ALERT, TEXT),
+            Look::Danger => (ALERT_FILL, ALERT, TEXT),
+            Look::Joined if down => (LINE, Color32::TRANSPARENT, TEXT),
+            Look::Joined if self.pressed == Some(true) => (BG_HOVER, LINE_STRONG, TEXT),
+            Look::Joined if over => (BG_HOVER, Color32::TRANSPARENT, TEXT),
+            Look::Joined if self.pressed == Some(false) => {
+                (Color32::TRANSPARENT, Color32::TRANSPARENT, TEXT_SOFT)
+            }
+            Look::Joined => (Color32::TRANSPARENT, Color32::TRANSPARENT, TEXT),
             Look::Plain if down => (LINE, LINE, TEXT),
             Look::Plain if over => (BG_HOVER, if bare { Color32::TRANSPARENT } else { LINE }, TEXT),
             Look::Plain if self.pressed == Some(true) => (BG_RAISED, LINE_STRONG, TEXT),
@@ -208,6 +249,23 @@ impl Widget for Button<'_> {
         }
         if bare { response.on_hover_text(self.label).on_disabled_hover_text(self.label) } else { response }
     }
+}
+
+/// Buttons that look `Joined` under one outline, with a rule between each. `content` draws them from the
+/// right edge and returns their places.
+pub fn group<const N: usize>(ui: &mut Ui, content: impl FnOnce(&mut Ui) -> [Rect; N]) {
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        let back = ui.painter().add(egui::Shape::Noop);
+        let places = content(ui);
+        let all = places.iter().copied().reduce(Rect::union).unwrap_or(Rect::NOTHING);
+        let edge = Stroke::new(1.0, LINE);
+        let outline = egui::epaint::RectShape::new(all, RADIUS, BG_RAISED, edge, StrokeKind::Inside);
+        ui.painter().set(back, outline);
+        for place in places.iter().filter(|place| place.left() > all.left()) {
+            ui.painter().vline(place.left(), all.shrink(1.0).y_range(), edge);
+        }
+    });
 }
 
 /// Text that acts, without the weight of a button.
@@ -261,6 +319,72 @@ pub fn confirm<A>(ctx: &Context, question: &mut Option<Question<A>>) -> Option<A
         *question = None;
     }
     None
+}
+
+/// A question answered with a line of text.
+pub struct Prompt<A> {
+    pub title: &'static str,
+    pub body: String,
+    pub label: &'static str,
+    pub confirm: &'static str,
+    /// It cannot be left empty.
+    pub required: bool,
+    pub value: String,
+    /// What the answer is for.
+    pub action: A,
+}
+
+/// Asks, and returns the action and the answer once it is confirmed.
+pub fn prompt<A>(ctx: &Context, prompt: &mut Option<Prompt<A>>) -> Option<(A, String)> {
+    let asked = prompt.as_mut()?;
+    let (mut accepted, mut dismissed) = (false, false);
+    let left = modal(ctx, "prompt", 392.0, |ui, opened| {
+        ui.label(text(asked.title, TEXT_LG, Weight::Semibold, TEXT));
+        ui.label(text(&asked.body, TEXT_MD, Weight::Regular, TEXT_SOFT));
+        ui.add_space(SPACE_2);
+        ui.label(text(asked.label, TEXT_SM, Weight::Medium, TEXT_SOFT));
+        let width = ui.available_width();
+        let answer = field(ui, &mut asked.value, asked.label, "", width);
+        if opened {
+            answer.request_focus();
+        }
+        let ready = !asked.required || !asked.value.trim().is_empty();
+        let entered = answer.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        ui.add_space(SPACE_4);
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let confirm = Button::text(asked.confirm).look(Look::Primary);
+            let clicked = ui.add_enabled_ui(ready, |ui| ui.add(confirm).clicked()).inner;
+            accepted = clicked || (entered && ready);
+            dismissed = ui.add(Button::text("Voltar")).clicked();
+        });
+    });
+    if accepted {
+        return prompt.take().map(|p| (p.action, p.value.trim().to_owned()));
+    }
+    if dismissed || left {
+        *prompt = None;
+    }
+    None
+}
+
+/// A line of text. `label` is its name for screen readers.
+pub fn field(ui: &mut Ui, value: &mut String, label: &str, hint: &str, width: f32) -> Response {
+    ui.scope(|ui| {
+        let visuals = ui.visuals_mut();
+        for state in [&mut visuals.widgets.inactive, &mut visuals.widgets.hovered] {
+            state.bg_stroke = Stroke::new(1.0, LINE_STRONG);
+        }
+        visuals.selection.stroke = Stroke::new(2.0, FOCUS);
+        let field = TextEdit::singleline(value)
+            .hint_text(text(hint, TEXT_MD, Weight::Regular, TEXT_SOFT))
+            .margin(Margin::symmetric(SPACE_3 as i8, 0))
+            .min_size(vec2(width, CONTROL))
+            .align(Align2::LEFT_CENTER);
+        let response = ui.add_sized(vec2(width, CONTROL), field);
+        ui.ctx().accesskit_node_builder(response.id, |node| node.set_label(label));
+        response
+    })
+    .inner
 }
 
 /// A dialog over everything. `content` learns whether it has just opened, to place the focus.
@@ -325,6 +449,8 @@ pub fn select<T: Copy + PartialEq>(
         .selected_text(shown)
         .icon(|ui, rect, _, _| paint_icon(ui, icon!("chevron-down"), rect.center(), 18.0, TEXT_SOFT))
         .show_ui(ui, |ui| {
+            // The option in use is not selected text.
+            ui.visuals_mut().selection.bg_fill = LINE;
             for (option, text) in options {
                 ui.selectable_value(value, *option, *text);
             }
@@ -336,8 +462,8 @@ pub fn select<T: Copy + PartialEq>(
     before != *value
 }
 
-/// A button that opens a panel under it.
-pub fn popover(ui: &mut Ui, icon: Icon, label: &str, stays: bool, content: impl FnOnce(&mut Ui)) {
+/// A button that opens a panel under it. Returns the button.
+pub fn popover(ui: &mut Ui, icon: Icon, label: &str, stays: bool, content: impl FnOnce(&mut Ui)) -> Response {
     let button = ui.add(Button::icon(icon, label));
     let behavior =
         if stays { PopupCloseBehavior::CloseOnClickOutside } else { PopupCloseBehavior::CloseOnClick };
@@ -347,6 +473,7 @@ pub fn popover(ui: &mut Ui, icon: Icon, label: &str, stays: bool, content: impl 
         ui.set_min_width(220.0);
         content(ui);
     });
+    button
 }
 
 pub fn menu_item(ui: &mut Ui, enabled: bool, text: &str) -> Response {
@@ -398,7 +525,7 @@ pub fn strip(ui: &mut Ui, height: f32, border: Color32, content: impl FnOnce(&mu
 /// A failure the user can dismiss. Returns `true` when they do.
 pub fn failure(ui: &mut Ui, message: &str) -> bool {
     let mut dismissed = false;
-    strip_text(ui, CRIMSON_DEEP, message, |ui| dismissed = ui.add(Button::text("Fechar aviso")).clicked());
+    strip_text(ui, ALERT, message, |ui| dismissed = ui.add(Button::text("Fechar aviso")).clicked());
     dismissed
 }
 

@@ -1,9 +1,15 @@
+use std::collections::HashMap;
+use std::fs::File;
 use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
 
-use super::application::RepositoryReader;
-use super::domain::{Branch, ChangeKind, Commit, FileChange, Head, Remote, Stash, Status, Tag, Upstream};
-use crate::Result;
+use super::application::{RemoteFetcher, RepositoryReader, StashWriter};
+use super::domain::{
+    Activity, Branch, ChangeKind, Commit, CommitDetails, Comparison, Diff, Distance, FileChange, FileStat,
+    Head, Remote, Stash, StashAction, Status, Tag, Upstream, hide_credentials,
+};
 use crate::git::{Git, fields};
+use crate::{Error, Result};
 
 pub struct GitRepository {
     pub root: PathBuf,
@@ -17,6 +23,124 @@ impl GitRepository {
     fn has_commits(&self) -> Result<bool> {
         self.git().succeeds(&["rev-parse", "--verify", "--quiet", "HEAD"])
     }
+
+    fn has_conflicts(&self) -> Result<bool> {
+        Ok(!self.git().bytes(&["ls-files", "--unmerged"])?.is_empty())
+    }
+
+    fn log(&self, args: &[&str]) -> Result<Vec<Commit>> {
+        let format = "--format=%h%x1f%p%x1f%an%x1f%ct%x1f%D%x1f%s";
+        let output = self.git().text(&[&["log", "-z", "--no-show-signature", format], args].concat())?;
+        Ok(output
+            .split('\0')
+            .filter_map(fields::<6>)
+            .map(|[hash, parents, author, date, refs, subject]| Commit {
+                hash: hash.into(),
+                parents: parents.split_whitespace().map(Into::into).collect(),
+                author: author.into(),
+                date: date.parse().unwrap_or(0),
+                refs: refs.split(", ").filter(|r| !r.is_empty()).map(Into::into).collect(),
+                subject: subject.into(),
+            })
+            .collect())
+    }
+
+    /// The hash of the commit a person named, which is then safe to pass to any command.
+    fn resolve(&self, revision: &str) -> Result<String> {
+        let commit = format!("{revision}^{{commit}}");
+        match self.git().line(&["rev-parse", "--verify", "--quiet", "--end-of-options", &commit]) {
+            Err(Error::Git { .. }) => Err(Error::RevisionNotFound(revision.into())),
+            found => found,
+        }
+    }
+
+    /// `command` is what to compare, as `show` or `diff` take it.
+    fn diff(&self, command: &[&str]) -> Result<Diff> {
+        let read = |options: &[&str]| self.git().text(&[command, options].concat());
+        Ok(Diff {
+            files: parse_files(&read(&["-z", "-M", "--raw", "--numstat"])?),
+            patch: read(&["-M", "--patch", "--no-color", "--no-ext-diff", "--no-textconv"])?,
+        })
+    }
+
+    /// The file whose date is the one of the last fetch.
+    fn fetch_head(&self) -> Result<PathBuf> {
+        Ok(self.root.join(self.git().line(&["rev-parse", "--git-path", "FETCH_HEAD"])?))
+    }
+
+    /// The full name of the default branch.
+    fn default_ref(&self) -> Result<Option<String>> {
+        let origin_head = "refs/remotes/origin/HEAD";
+        let known = [
+            "refs/remotes/origin/main",
+            "refs/remotes/origin/master",
+            "refs/heads/main",
+            "refs/heads/master",
+        ];
+        let command = ["for-each-ref", "--format=%(refname)%1f%(symref)", origin_head];
+        let output = self.git().text(&[&command[..], &known].concat())?;
+        let found: HashMap<_, _> = output.lines().filter_map(|l| l.split_once('\x1f')).collect();
+        let head = found.get(origin_head).filter(|target| !target.is_empty());
+        let default = head.copied().or_else(|| known.into_iter().find(|name| found.contains_key(name)));
+        Ok(default.map(Into::into))
+    }
+
+    /// How far each branch is from `base`, by full name.
+    fn distances(&self, base: &str) -> Result<HashMap<String, Distance>> {
+        let format = format!("--format=%(refname) %(ahead-behind:{base})");
+        match self.git().text(&["for-each-ref", &format, "refs/heads", "refs/remotes"]) {
+            // Git before 2.41 does not know the field.
+            Err(Error::Git { .. }) => self.distances_one_by_one(base),
+            output => Ok(output?.lines().filter_map(parse_distance).collect()),
+        }
+    }
+
+    fn distances_one_by_one(&self, base: &str) -> Result<HashMap<String, Distance>> {
+        let names =
+            self.git().text(&["for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes"])?;
+        let mut distances = HashMap::new();
+        for name in names.lines() {
+            let sides = format!("{name}...{base}");
+            let counts = self.git().line(&["rev-list", "--left-right", "--count", &sides])?;
+            distances.extend(parse_distance(&format!("{name} {}", counts.replace('\t', " "))));
+        }
+        Ok(distances)
+    }
+}
+
+/// Parses `refs/heads/main 1 2`: the name, ahead and behind.
+fn parse_distance(line: &str) -> Option<(String, Distance)> {
+    let mut parts = line.rsplitn(3, ' ');
+    let (behind, ahead) = (parts.next()?.parse().ok()?, parts.next()?.parse().ok()?);
+    Some((parts.next()?.into(), Distance { ahead, behind }))
+}
+
+/// Parses `--numstat -z`, where a renamed file has its two names in records of their own.
+fn parse_numstat<'a>(mut records: impl Iterator<Item = &'a str>) -> Vec<FileStat> {
+    let mut files = Vec::new();
+    while let Some(record) = records.next() {
+        let Some((added, rest)) = record.split_once('\t') else { continue };
+        let Some((removed, path)) = rest.split_once('\t') else { continue };
+        let lines = added.parse().ok().zip(removed.parse().ok());
+        let original_path = if path.is_empty() { records.next().map(Into::into) } else { None };
+        let path = if path.is_empty() { records.next().unwrap_or_default() } else { path };
+        files.push(FileStat { path: path.into(), original_path, lines });
+    }
+    files
+}
+
+/// Parses `--raw --numstat -z`: first the kind of every change, then its lines, in the same order.
+fn parse_files(output: &str) -> Vec<(ChangeKind, FileStat)> {
+    let mut records = output.split('\0').peekable();
+    let mut kinds = Vec::new();
+    while let Some(record) = records.next_if(|r| r.starts_with(':')) {
+        let code = record.rsplit(' ').next().and_then(|status| status.chars().next()).unwrap_or('M');
+        let kind = change(code).unwrap_or(ChangeKind::Modified);
+        let paths = if matches!(kind, ChangeKind::Renamed | ChangeKind::Copied) { 2 } else { 1 };
+        records.by_ref().take(paths).for_each(drop);
+        kinds.push(kind);
+    }
+    kinds.into_iter().zip(parse_numstat(records)).collect()
 }
 
 fn change(code: char) -> Option<ChangeKind> {
@@ -111,6 +235,8 @@ impl RepositoryReader for GitRepository {
                       %1f%(objectname:short)%1f%(committerdate:unix)%1f%(subject)";
         let args = ["for-each-ref", "--sort=-committerdate", format, "refs/heads", "refs/remotes"];
         let output = self.git().text(&args)?;
+        let base = self.default_ref()?;
+        let bases = base.map_or(Ok(HashMap::new()), |base| self.distances(&base))?;
         let mut branches: Vec<_> = output
             .lines()
             .filter_map(fields::<8>)
@@ -123,6 +249,7 @@ impl RepositoryReader for GitRepository {
                     is_current: head == "*",
                     is_remote: local.is_none(),
                     upstream: parse_upstream(upstream, track),
+                    base: bases.get(refname).copied(),
                     hash: hash.into(),
                     subject: subject.into(),
                     date: date.parse().unwrap_or(0),
@@ -137,20 +264,7 @@ impl RepositoryReader for GitRepository {
         if !self.has_commits()? {
             return Ok(Vec::new());
         }
-        let limit = format!("--max-count={limit}");
-        let format = "--format=%h%x1f%an%x1f%ct%x1f%D%x1f%s";
-        let output = self.git().text(&["log", "-z", "--no-show-signature", &limit, format])?;
-        Ok(output
-            .split('\0')
-            .filter_map(fields::<5>)
-            .map(|[hash, author, date, refs, subject]| Commit {
-                hash: hash.into(),
-                author: author.into(),
-                date: date.parse().unwrap_or(0),
-                refs: refs.split(", ").filter(|r| !r.is_empty()).map(Into::into).collect(),
-                subject: subject.into(),
-            })
-            .collect())
+        self.log(&[&format!("--max-count={limit}")])
     }
 
     fn tags(&self) -> Result<Vec<Tag>> {
@@ -178,22 +292,193 @@ impl RepositoryReader for GitRepository {
     }
 
     fn stashes(&self) -> Result<Vec<Stash>> {
-        let output = self.git().text(&["stash", "list", "-z", "--format=%gd%x1f%ct%x1f%gs"])?;
+        let output = self.git().text(&["stash", "list", "-z", "--format=%gd%x1f%H%x1f%ct%x1f%gs"])?;
         Ok(output
             .split('\0')
-            .filter_map(fields::<3>)
-            .map(|[name, date, message]| Stash {
+            .filter_map(fields::<4>)
+            .map(|[name, hash, date, message]| Stash {
                 name: name.into(),
+                hash: hash.into(),
                 date: date.parse().unwrap_or(0),
                 message: message.into(),
             })
             .collect())
     }
+
+    fn history(&self, start: i64) -> Result<Vec<(i64, String)>> {
+        if !self.has_commits()? {
+            return Ok(Vec::new());
+        }
+        let since = format!("--max-age={start}");
+        let output = self.git().text(&["log", "-z", "--no-show-signature", &since, "--format=%ct%x1f%an"])?;
+        Ok(output
+            .split('\0')
+            .filter_map(fields::<2>)
+            .filter_map(|[date, author]| Some((date.parse().ok()?, author.into())))
+            .collect())
+    }
+
+    fn all_commits(&self, limit: u32) -> Result<Vec<Commit>> {
+        let limit = format!("--max-count={limit}");
+        let mut args = vec!["--date-order", &limit, "--branches", "--remotes", "--tags"];
+        if self.has_commits()? {
+            args.push("HEAD");
+        }
+        self.log(&args)
+    }
+
+    fn default_branch(&self) -> Result<Option<String>> {
+        let short = |name: String| {
+            let short = name.strip_prefix("refs/heads/").or_else(|| name.strip_prefix("refs/remotes/"));
+            short.unwrap_or(&name).to_owned()
+        };
+        Ok(self.default_ref()?.map(short))
+    }
+
+    fn last_fetch(&self) -> Result<Option<i64>> {
+        // Absent until the first fetch.
+        let time = std::fs::metadata(self.fetch_head()?).and_then(|m| m.modified()).ok();
+        Ok(time.and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|age| age.as_secs() as i64))
+    }
+
+    fn commit(&self, revision: &str) -> Result<CommitDetails> {
+        let hash = self.resolve(revision)?;
+        let commit = self.log(&["--max-count=1", &hash])?.pop();
+        let mut commit = commit.ok_or_else(|| Error::RevisionNotFound(revision.into()))?;
+        let format = ["log", "--max-count=1", "--no-show-signature", "--format=%ae%x1f%b", &hash];
+        let output = self.git().text(&format)?;
+        let (email, body) = output.split_once('\x1f').unwrap_or_default();
+        commit.hash = hash;
+        Ok(CommitDetails {
+            email: email.into(),
+            body: body.trim().into(),
+            diff: self.diff(&["show", "--format=", "--root", "--diff-merges=first-parent", &commit.hash])?,
+            commit,
+        })
+    }
+
+    fn compare(&self, base: &str, branch: &str, limit: u32) -> Result<Comparison> {
+        let (base, branch) = (self.resolve(base)?, self.resolve(branch)?);
+        let limit = format!("--max-count={limit}");
+        Ok(Comparison {
+            ahead: self.log(&[&limit, &format!("{base}..{branch}")])?,
+            behind: self.log(&[&limit, &format!("{branch}..{base}")])?,
+            diff: self.diff(&["diff", &format!("{base}...{branch}")])?,
+        })
+    }
+
+    fn activity(&self, start: i64) -> Result<Vec<Activity>> {
+        if !self.has_commits()? {
+            return Ok(Vec::new());
+        }
+        let since = format!("--max-age={start}");
+        let args = [
+            "log",
+            "-z",
+            "--no-show-signature",
+            "--no-merges",
+            "--root",
+            "-M",
+            "--numstat",
+            "--date=format:%w %H",
+        ];
+        let output = self.git().text(&[&args[..], &[&since, "--format=%x1e%ct%x1f%ad%x1f%an"]].concat())?;
+        Ok(output
+            .split('\x1e')
+            .filter_map(|record| {
+                // Git leaves a blank line before the files.
+                let (head, files) = record.split_once('\0')?;
+                let [date, clock, author] = fields(head)?;
+                let (weekday, hour) = clock.split_once(' ')?;
+                Some(Activity {
+                    author: author.into(),
+                    date: date.parse().ok()?,
+                    weekday: weekday.parse().ok()?,
+                    hour: hour.parse().ok()?,
+                    files: parse_numstat(files.trim_start_matches('\n').split('\0')),
+                })
+            })
+            .collect())
+    }
+
+    fn count_commits(&self) -> Result<usize> {
+        if !self.has_commits()? {
+            return Ok(0);
+        }
+        Ok(self.git().line(&["rev-list", "--count", "HEAD"])?.parse().unwrap_or(0))
+    }
+
+    fn files(&self) -> Result<Vec<String>> {
+        if !self.has_commits()? {
+            return Ok(Vec::new());
+        }
+        let output = self.git().text(&["ls-tree", "-r", "-z", "--name-only", "HEAD"])?;
+        Ok(output.split('\0').filter(|name| !name.is_empty()).map(Into::into).collect())
+    }
 }
+
+impl StashWriter for GitRepository {
+    fn save_stash(&self, message: &str) -> Result<()> {
+        let message = format!("--message={message}");
+        let args = ["stash", "push", "--quiet", "--include-untracked", &message];
+        // Without a message, Git names the stash after the commit it started from.
+        let named = message.len() > "--message=".len();
+        self.git().bytes(if named { &args } else { &args[..4] }).map(drop)
+    }
+
+    fn run_stash(&self, name: &str, action: &StashAction) -> Result<()> {
+        let args: &[&str] = match action {
+            StashAction::Apply => &["stash", "apply", "--quiet", name],
+            StashAction::Pop => &["stash", "pop", "--quiet", name],
+            StashAction::Branch(branch) => {
+                if !self.git().succeeds(&["check-ref-format", "--branch", branch])? {
+                    return Err(Error::InvalidBranchName(branch.clone()));
+                }
+                &["stash", "branch", branch, name]
+            }
+            StashAction::Drop => &["stash", "drop", "--quiet", name],
+        };
+        let conflicted = self.has_conflicts()?;
+        match self.git().bytes(args) {
+            Err(Error::Git { .. }) if !conflicted && self.has_conflicts()? => Err(Error::StashConflicts),
+            result => result.map(drop),
+        }
+    }
+}
+
+impl RemoteFetcher for GitRepository {
+    fn fetch(&self) -> Result<()> {
+        // Git touches FETCH_HEAD even when it fails, and its date is the one of the last fetch.
+        match self.git().bytes(&["fetch", "--all", "--quiet", "--no-write-fetch-head"]) {
+            Err(Error::Git { command, message }) => {
+                return Err(Error::Git { command, message: hide_credentials(&message) });
+            }
+            result => drop(result?),
+        }
+        let file = File::options().create(true).append(true).open(self.fetch_head()?)?;
+        Ok(file.set_modified(SystemTime::now())?)
+    }
+}
+
+#[cfg(test)]
+#[path = "../../../tests/support/mod.rs"]
+mod support;
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spec_0011_ca_05_an_old_git_measures_the_same_distances() {
+        let repo = support::Repo::new();
+        repo.diverge("a", b"1", Some(b"2"), Some(b"3"));
+        repo.write("b", "4");
+        repo.commit("mais um");
+        let repository = GitRepository { root: repo.root().into() };
+        let distances = repository.distances_one_by_one("refs/heads/main").unwrap();
+        assert_eq!(distances["refs/heads/feature"], Distance { ahead: 1, behind: 2 });
+        assert_eq!(repository.distances("refs/heads/main").unwrap(), distances);
+    }
 
     #[test]
     fn spec_0002_ca_02_upstream_distance_is_parsed() {

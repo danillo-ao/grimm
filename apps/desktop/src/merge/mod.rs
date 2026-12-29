@@ -20,6 +20,7 @@ use grimm_core::contexts::merge::domain::resolution::{ChunkState, Decision, Reso
 use grimm_core::contexts::merge::domain::{ChunkKind, MergeSession, Side, Whitespace, word_changes};
 
 use self::compare::Compare;
+pub use self::dialogs::wide;
 use self::dialogs::{Action, Details, Pick, Target};
 use self::layout::{Lines, folds, map_line};
 use self::pane::{Band, Doc, Indent, Marks, Pane, Shape};
@@ -730,7 +731,7 @@ impl MergeView {
                 }
                 leave = ui.add(Button::text("Cancelar")).clicked();
                 let summary = Summary::of(&self.resolution);
-                let color = if summary.conflicts > 0 { CRIMSON } else { TEXT_SOFT };
+                let color = if summary.conflicts > 0 { ALERT } else { TEXT_SOFT };
                 ui.with_layout(Layout::centered_and_justified(eframe::egui::Direction::LeftToRight), |ui| {
                     line(ui, text(summary.pending(), TEXT_MD, Weight::Regular, color));
                 });

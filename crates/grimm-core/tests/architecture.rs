@@ -6,7 +6,7 @@ use std::path::Path;
 #[test]
 fn layers_only_depend_inwards() {
     let contexts = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/contexts");
-    let names = ["workspace", "repository", "merge"];
+    let names = ["workspace", "repository", "merge", "settings", "updates", "github"];
     for context in names {
         let read = |layer: &str| fs::read_to_string(contexts.join(context).join(layer)).unwrap();
         let (mut domain, application) = (read("domain.rs"), read("application.rs"));
@@ -14,10 +14,11 @@ fn layers_only_depend_inwards() {
         for part in fs::read_dir(contexts.join(context).join("domain")).into_iter().flatten() {
             domain += &fs::read_to_string(part.unwrap().path()).unwrap();
         }
-        for forbidden in ["application", "infrastructure", "crate::git", "std::fs", "std::process"] {
+        let io = ["crate::git", "crate::config", "crate::program", "std::fs", "std::process"];
+        for forbidden in ["application", "infrastructure"].iter().chain(&io) {
             assert!(!domain.contains(forbidden), "{context}/domain uses {forbidden}");
         }
-        for forbidden in ["infrastructure", "crate::git", "std::fs", "std::process"] {
+        for forbidden in ["infrastructure"].iter().chain(&io) {
             assert!(!application.contains(forbidden), "{context}/application uses {forbidden}");
         }
         for other in names.iter().filter(|n| **n != context) {

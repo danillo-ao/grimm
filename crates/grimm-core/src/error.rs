@@ -29,10 +29,40 @@ pub enum Error {
     ConflictsLeft(usize),
     #[error("nenhuma operação em andamento para concluir")]
     NothingToContinue,
+    #[error("não há alterações para guardar")]
+    NothingToStash,
+    #[error("esse stash não existe mais; recarregue a lista")]
+    StashNotFound,
+    #[error("o stash foi aplicado com conflitos e continua guardado; resolva os arquivos em conflito")]
+    StashConflicts,
+    #[error("“{0}” não é um nome de branch válido")]
+    InvalidBranchName(String),
+    #[error("“{0}” não é um commit nem uma branch deste repositório")]
+    RevisionNotFound(String),
+    #[error("não há uma branch padrão neste repositório; informe com qual comparar")]
+    NoDefaultBranch,
+    #[error("este repositório não tem remotes de onde buscar")]
+    NoRemotes,
     #[error("o Git não foi encontrado; instale-o e deixe-o no PATH")]
     GitMissing,
     #[error("git {command}: {message}")]
     Git { command: String, message: String },
+    #[error("as configurações em {} estão corrompidas: {reason}", .path.display())]
+    CorruptSettings { path: PathBuf, reason: String },
+    #[error("nenhuma versão do Grimm foi publicada ainda")]
+    NoReleases,
+    #[error("a versão {0} ainda não tem instalador para este sistema")]
+    NoInstaller(String),
+    #[error("sem resposta do GitHub: {0}")]
+    Network(String),
+    #[error("o curl não foi encontrado; instale-o e deixe-o no PATH")]
+    CurlMissing,
+    #[error("o GitHub CLI (gh) não foi encontrado; instale-o a partir de https://cli.github.com")]
+    GhMissing,
+    #[error("esta versão do GitHub CLI (gh) é antiga demais; atualize-a")]
+    GhOutdated,
+    #[error("gh: {0}")]
+    Gh(String),
     #[error("{0}")]
     Io(#[from] std::io::Error),
 }

@@ -31,7 +31,7 @@ impl Look {
 
     pub fn fill(self) -> Color32 {
         match self {
-            Self::Conflict => CONFLICT_FILL,
+            Self::Conflict => ALERT_FILL,
             Self::Added => ADDED_FILL,
             Self::Deleted => DELETED_FILL,
             Self::Modified => MODIFIED_FILL,
@@ -40,7 +40,7 @@ impl Look {
 
     pub fn edge(self) -> Color32 {
         match self {
-            Self::Conflict => CRIMSON,
+            Self::Conflict => ALERT,
             Self::Added => ADDED,
             Self::Deleted => DELETED,
             Self::Modified => MODIFIED,
@@ -49,7 +49,7 @@ impl Look {
 
     /// Added and deleted text has nothing to compare word by word.
     pub fn word(self) -> Color32 {
-        if self == Self::Conflict { CONFLICT_WORD } else { MODIFIED_WORD }
+        if self == Self::Conflict { ALERT_WORD } else { MODIFIED_WORD }
     }
 }
 
