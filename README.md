@@ -20,18 +20,16 @@
 
 Ainda não há release publicada, então a instalação é a partir do código. Você precisa do [Rust](https://rustup.rs) 1.96 ou mais novo, do Git 2.31 ou mais novo e do `make`. No Windows, rode os comandos pelo Git Bash.
 
+O [GitHub CLI](https://cli.github.com) (`gh`) é opcional: só a conexão com a conta do GitHub precisa dele.
+
 ```bash
 git clone git@github.com:danillo-ao/grimm.git
 cd grimm
 ```
 
-**CLI:** o app traz o comando `grimm`. Instale-o em **Configurações → Linha de comando**; no `.deb`, ele já vem instalado. Sem o app, instale a partir do código:
+### App desktop
 
-```bash
-make cli
-```
-
-**App desktop:** gera o instalador do seu sistema em `dist/<versão>/`.
+Gera o instalador do seu sistema em `dist/<versão>/`:
 
 ```bash
 make build
@@ -45,7 +43,24 @@ make build
 
 Os instaladores não são assinados. Se o macOS bloquear o app, abra **Ajustes do Sistema → Privacidade e Segurança** e clique em **Abrir mesmo assim**.
 
-O [GitHub CLI](https://cli.github.com) (`gh`) é opcional: só a conexão com a conta do GitHub precisa dele.
+### Comando `grimm`
+
+O app traz a CLI da mesma versão. Para usá-la no terminal, abra **Configurações → Linha de comando** e clique em **Instalar**. O mesmo lugar remove o comando.
+
+| Sistema | Onde o comando fica | Ao atualizar o app |
+| --- | --- | --- |
+| macOS | `/usr/local/bin`; o sistema pode pedir a senha de administrador | Acompanha a versão nova |
+| Windows | `%LOCALAPPDATA%\Microsoft\WindowsApps` | Clique em **Substituir** |
+| Linux, `.AppImage` | `~/.local/bin` | Clique em **Substituir** |
+| Linux, `.deb` | `/usr/bin`, já instalado pelo pacote | O pacote atualiza |
+
+Se já existir outro `grimm` no lugar, o app pergunta antes de substituí-lo. Desinstalar o app não remove o comando instalado por Configurações: remova-o antes.
+
+Para ter só a CLI, sem o app, instale a partir do código:
+
+```bash
+make cli
+```
 
 ## Primeiros passos
 
@@ -171,17 +186,17 @@ O Grimm chama o `git` instalado no sistema. Por isso a sua configuração, os ho
 - Não inicia nem aborta um merge. Ele entra quando a operação para em conflito.
 - Aceita uma conta do GitHub por vez, sem GitHub Enterprise.
 - O app tem só tema escuro.
-- A conferência manual do app no Windows e no Linux ainda está pendente.
+- Ainda falta a conferência manual do app no Windows e no Linux, e a da instalação do comando nos três sistemas.
 
 ## Desenvolvimento
 
 | Comando | O que faz |
 | --- | --- |
-| `make dev` | Roda o app a partir do código |
-| `make cli` | Instala a CLI a partir do código |
+| `make dev` | Compila a CLI e roda o app a partir do código |
+| `make cli` | Instala a CLI a partir do código, sem o app |
 | `make test` | Testes do núcleo, da CLI e do app |
 | `make check` | Testes, `clippy` e formatação |
-| `make build` | Gera o instalador e a CLI deste sistema em `dist/<versão>/` |
+| `make build` | Gera em `dist/<versão>/` o instalador deste sistema, que leva a CLI, e a CLI avulsa |
 | `make release` | Publica os arquivos deste sistema na release da versão atual |
 
 `make help` lista todos os comandos. Cada sistema gera os próprios arquivos: rode `make release` em uma máquina e depois nas outras, no mesmo commit, e tudo vai para a mesma release. As regras estão na [SPEC-0005](specs/SPEC-0005-build-e-release.md).
