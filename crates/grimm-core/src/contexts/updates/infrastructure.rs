@@ -10,7 +10,7 @@ use super::domain::{Package, Version};
 use crate::program::{command, hide_window};
 use crate::{Error, Result, config};
 
-const RELEASES: &str = "https://github.com/danillo-ao/grimm-releases/releases";
+const RELEASES: &str = "https://github.com/danillo-ao/grimm/releases";
 
 pub struct GitHubReleases {
     /// The page that lists the releases.
@@ -115,4 +115,16 @@ pub fn user_releases() -> Result<GitHubReleases> {
     };
     let url = std::env::var("GRIMM_RELEASES_URL").unwrap_or_else(|_| RELEASES.into());
     Ok(GitHubReleases { url, dir })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spec_0021_ca_01_releases_are_searched_where_they_are_published() {
+        let makefile = include_str!("../../../../../Makefile");
+        let published = makefile.lines().find_map(|line| line.strip_prefix("RELEASE_REPO ?= ")).unwrap();
+        assert_eq!(RELEASES, format!("https://github.com/{published}/releases"));
+    }
 }

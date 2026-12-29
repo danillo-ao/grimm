@@ -1,11 +1,11 @@
-# Grimm: local build and release (SPEC-0005). Each installer is built on its own system.
+# Grimm: local build and release (SPEC-0005 and SPEC-0021). Each installer is built on its own system.
 # On Windows, run make from Git Bash.
 SHELL := bash
 .SHELLFLAGS := -euo pipefail -c
 .DEFAULT_GOAL := help
 .PHONY: help tools dev cli test check format background build release
 
-RELEASE_REPO ?= danillo-ao/grimm-releases
+RELEASE_REPO ?= danillo-ao/grimm
 DESKTOP := apps/desktop
 VERSION := $(shell cargo pkgid -p grimm-cli | sed 's/.*[\#@]//')
 TRIPLE := $(shell rustc --print host-tuple)
@@ -71,7 +71,7 @@ release: ## Publica este sistema na release v<versão> de RELEASE_REPO
 	    die "a tag $$tag aponta para outro commit; suba a versão no Cargo.toml"; \
 	fi; \
 	[[ "$$(gh repo view $(RELEASE_REPO) --json isEmpty -q .isEmpty)" == false ]] || \
-	  die "$(RELEASE_REPO) não existe ou está vazio; crie com: gh repo create $(RELEASE_REPO) --public --add-readme"
+	  die "$(RELEASE_REPO) não existe ou está vazio"
 	$(MAKE) check
 	$(MAKE) build
 	@tag="v$(VERSION)"; \

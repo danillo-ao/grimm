@@ -18,12 +18,14 @@
 
 ## Instalação
 
-Ainda não há release publicada, então a instalação é a partir do código. Você precisa do [Rust](https://rustup.rs) 1.96 ou mais novo, do Git 2.31 ou mais novo e do `make`. No Windows, rode os comandos pelo Git Bash.
+Baixe o instalador do seu sistema em [Releases](https://github.com/danillo-ao/grimm/releases/latest). A versão 0.1.0 tem só o de macOS com Apple Silicon; nos outros, gere o instalador a partir do código.
 
-O [GitHub CLI](https://cli.github.com) (`gh`) é opcional: só a conexão com a conta do GitHub precisa dele.
+O Grimm precisa do Git 2.31 ou mais novo. O [GitHub CLI](https://cli.github.com) (`gh`) é opcional: só a conexão com a conta do GitHub precisa dele.
+
+Para gerar a partir do código, você também precisa do [Rust](https://rustup.rs) 1.96 ou mais novo e do `make`. No Windows, rode os comandos pelo Git Bash.
 
 ```bash
-git clone git@github.com:danillo-ao/grimm.git
+git clone https://github.com/danillo-ao/grimm.git
 cd grimm
 ```
 
@@ -199,7 +201,7 @@ O Grimm chama o `git` instalado no sistema. Por isso a sua configuração, os ho
 | `make build` | Gera em `dist/<versão>/` o instalador deste sistema, que leva a CLI, e a CLI avulsa |
 | `make release` | Publica os arquivos deste sistema na release da versão atual |
 
-`make help` lista todos os comandos. Cada sistema gera os próprios arquivos: rode `make release` em uma máquina e depois nas outras, no mesmo commit, e tudo vai para a mesma release. As regras estão na [SPEC-0005](specs/SPEC-0005-build-e-release.md).
+`make help` lista todos os comandos. Cada sistema gera os próprios arquivos: rode `make release` em uma máquina e depois nas outras, no mesmo commit, e tudo vai para a mesma release. As regras estão na [SPEC-0005](specs/SPEC-0005-build-e-release.md) e na [SPEC-0021](specs/SPEC-0021-releases-no-repositorio.md).
 
 ## Documentação
 
