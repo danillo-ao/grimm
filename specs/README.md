@@ -1,0 +1,18 @@
+# Specs
+
+Fonte da verdade do comportamento do Grimm.
+
+- Spec na `main` é **imutável**: só a linha `Status` muda. Mudança de comportamento é uma spec nova com `Altera:` ou `Substitui:`.
+- Fluxo: `Proposta` → `Aprovada` → `Implementada`.
+- Nova spec: próximo número livre, com as seções das existentes. Atualize este índice junto.
+
+| Spec | Título | Contexto | Status |
+|---|---|---|---|
+| [SPEC-0001](SPEC-0001-projetos-abertos.md) | Projetos abertos e projeto ativo | Workspace | Implementada |
+| [SPEC-0002](SPEC-0002-elementos-do-git.md) | Listar os elementos do Git | Repository | Implementada |
+| [SPEC-0003](SPEC-0003-conflitos-de-merge.md) | Resolver conflitos de merge | Merge | Implementada |
+| [SPEC-0004](SPEC-0004-editor-de-merge.md) | Editor de merge em três painéis | Merge (desktop) | Implementada |
+| [SPEC-0005](SPEC-0005-build-e-release.md) | Build e release locais | Distribuição | Aprovada |
+| [SPEC-0006](SPEC-0006-janela-do-dmg.md) | Janela de instalação do macOS | Distribuição | Aprovada |
+| [SPEC-0007](SPEC-0007-ferramentas-do-merge.md) | Ferramentas do editor de merge | Merge | Implementada |
+| [SPEC-0008](SPEC-0008-desktop-nativo.md) | Desktop nativo em Rust | Desktop | Aprovada |
