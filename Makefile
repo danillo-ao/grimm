@@ -1,4 +1,4 @@
-# Grimm: local build and release (SPEC-0005 and SPEC-0021). Each installer is built on its own system.
+# Grimm: local build and release (SPEC-0005, SPEC-0021 and SPEC-0022). Each installer is built on its own system.
 # On Windows, run make from Git Bash.
 SHELL := bash
 .SHELLFLAGS := -euo pipefail -c
@@ -12,6 +12,7 @@ TRIPLE := $(shell rustc --print host-tuple)
 BUNDLE := target/bundle
 PACKAGER := target/tools/bin/cargo-packager
 OUT := dist/$(VERSION)
+CLI_DIR := target/release
 
 ifeq ($(OS),Windows_NT)
   BUNDLES := nsis
@@ -20,6 +21,8 @@ ifeq ($(OS),Windows_NT)
 else ifeq ($(shell uname -s),Darwin)
   BUNDLES := app,dmg
   INSTALLERS := $(BUNDLE)/*_$(VERSION)_*.dmg
+  CLI_DIR := $(BUNDLE)/Grimm.app/Contents/MacOS
+  SIGNED := $(GRIMM_SIGN_IDENTITY)$(GRIMM_NOTARY_PROFILE)
 else
   BUNDLES := deb,appimage
   INSTALLERS := $(BUNDLE)/*_$(VERSION)_*.deb $(BUNDLE)/*_$(VERSION)_*.AppImage
@@ -51,16 +54,33 @@ format: ## Formata o Rust
 background: ## Regenera o fundo da janela do .dmg (só no macOS)
 	swift $(DESKTOP)/dmg/render.swift
 
+# The packager reads the identity only from its config, so the signed build passes the Cargo.toml one with it filled in.
+# It notarizes the app but not the .dmg.
 build: tools ## Gera em dist/<versão>/ o instalador e a CLI deste sistema
+ifneq ($(SIGNED),)
+	@: "$${GRIMM_SIGN_IDENTITY:?defina para assinar (SPEC-0022)}" "$${GRIMM_NOTARY_PROFILE:?defina para notarizar (SPEC-0022)}"
+endif
 	cargo build --locked --release -p grimm-cli -p grimm-desktop
+ifneq ($(SIGNED),)
+	config="$$(cargo metadata --locked --no-deps --format-version 1 | jq -c \
+	  '.packages[] | select(.name == "grimm-desktop") | .metadata.packager + {version, description, "binaries-dir": "$(CURDIR)/target/release"} | .macos["signing-identity"] = env.GRIMM_SIGN_IDENTITY')"; \
+	cd $(DESKTOP); \
+	APPLE_KEYCHAIN_PROFILE="$$GRIMM_NOTARY_PROFILE" $(CURDIR)/$(PACKAGER) \
+	  --config "$$config" --formats $(BUNDLES) --out-dir $(CURDIR)/$(BUNDLE)
+	xcrun notarytool submit $(INSTALLERS) --keychain-profile "$$GRIMM_NOTARY_PROFILE" --wait
+	xcrun stapler staple $(INSTALLERS)
+else
 	$(PACKAGER) --release -p grimm-desktop --formats $(BUNDLES) --out-dir $(CURDIR)/$(BUNDLE)
+endif
 	mkdir -p $(OUT)
 	cp $(INSTALLERS) $(OUT)/
-	tar -czf $(OUT)/grimm-cli_$(VERSION)_$(TRIPLE).tar.gz -C target/release grimm$(EXE)
+	tar -czf $(OUT)/grimm-cli_$(VERSION)_$(TRIPLE).tar.gz -C $(CLI_DIR) grimm$(EXE)
 	ls -lh $(OUT)
 
 release: ## Publica este sistema na release v<versão> de RELEASE_REPO
 	@die() { echo "release: $$*" >&2; exit 1; }; \
+	[[ "$$(uname -s)" != Darwin || -n "$(SIGNED)" ]] || \
+	  die "defina GRIMM_SIGN_IDENTITY e GRIMM_NOTARY_PROFILE para assinar (SPEC-0022)"; \
 	tag="v$(VERSION)"; \
 	[[ -z "$$(git status --porcelain)" ]] || die "há mudanças não commitadas"; \
 	[[ "$$(git branch --show-current)" == main ]] || die "a release sai da main"; \

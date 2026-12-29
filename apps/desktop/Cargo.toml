@@ -2,30 +2,8 @@
 name = "grimm-desktop"
 version.workspace = true
 edition.workspace = true
-publish.workspace = true
 description = "Git Review, Integration & Merge Manager"
-
-[dependencies]
-chrono = { version = "0.4", default-features = false, features = ["clock"] }
-eframe = { version = "0.38", features = ["persistence"] }
-egui_extras = { version = "0.38", features = ["image", "svg"] }
-grimm-core.workspace = true
-rfd = "0.18"
-serde_json.workspace = true
-syntect = { version = "5", default-features = false, features = ["parsing", "regex-fancy"] }
-two-face = { version = "0.5", default-features = false, features = ["syntect-fancy"] }
-unicode-segmentation = "1"
-
-[target.'cfg(target_os = "macos")'.dependencies]
-muda = "0.22"
-winit = "0.30"
-
-[target.'cfg(windows)'.build-dependencies]
-winresource = "0.1"
-
-[dev-dependencies]
-egui_kittest = { version = "0.38", features = ["eframe", "wgpu"] }
-tempfile.workspace = true
+publish.workspace = true
 
 [package.metadata.packager]
 product-name = "Grimm"
@@ -45,3 +23,25 @@ background = "dmg/background.tiff"
 window-size = { width = 660, height = 420 }
 app-position = { x = 180, y = 180 }
 application-folder-position = { x = 480, y = 180 }
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+eframe = { version = "0.38", features = ["persistence"] }
+egui_extras = { version = "0.38", features = ["image", "svg"] }
+grimm-core.workspace = true
+rfd = "0.18"
+serde_json.workspace = true
+syntect = { version = "5", default-features = false, features = ["parsing", "regex-fancy"] }
+two-face = { version = "0.5", default-features = false, features = ["syntect-fancy"] }
+unicode-segmentation = "1"
+
+[dev-dependencies]
+egui_kittest = { version = "0.38", features = ["eframe", "wgpu"] }
+tempfile.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+muda = "0.22"
+winit = "0.30"
+
+[target."cfg(windows)".build-dependencies]
+winresource = "0.1"

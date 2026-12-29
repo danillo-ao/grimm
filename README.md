@@ -18,7 +18,7 @@
 
 ## Instalação
 
-Baixe o instalador do seu sistema em [Releases](https://github.com/danillo-ao/grimm/releases/latest). A versão 0.1.0 tem só o de macOS com Apple Silicon; nos outros, gere o instalador a partir do código.
+Baixe o instalador do seu sistema em [Releases](https://github.com/danillo-ao/grimm/releases/latest). A versão 0.1.1 tem só o de macOS com Apple Silicon; nos outros, gere o instalador a partir do código.
 
 O Grimm precisa do Git 2.31 ou mais novo. O [GitHub CLI](https://cli.github.com) (`gh`) é opcional: só a conexão com a conta do GitHub precisa dele.
 
@@ -43,7 +43,7 @@ make build
 | Windows | `-setup.exe` |
 | Linux | `.deb` ou `.AppImage` |
 
-Os instaladores não são assinados. Se o macOS bloquear o app, abra **Ajustes do Sistema → Privacidade e Segurança** e clique em **Abrir mesmo assim**.
+O `.dmg` das releases é assinado e notarizado pela Apple. O instalador do Windows não é assinado: se o SmartScreen aparecer, clique em **Mais informações → Executar assim mesmo**.
 
 ### Comando `grimm`
 
@@ -201,7 +201,16 @@ O Grimm chama o `git` instalado no sistema. Por isso a sua configuração, os ho
 | `make build` | Gera em `dist/<versão>/` o instalador deste sistema, que leva a CLI, e a CLI avulsa |
 | `make release` | Publica os arquivos deste sistema na release da versão atual |
 
-`make help` lista todos os comandos. Cada sistema gera os próprios arquivos: rode `make release` em uma máquina e depois nas outras, no mesmo commit, e tudo vai para a mesma release. As regras estão na [SPEC-0005](specs/SPEC-0005-build-e-release.md) e na [SPEC-0021](specs/SPEC-0021-releases-no-repositorio.md).
+`make help` lista todos os comandos. Cada sistema gera os próprios arquivos: rode `make release` em uma máquina e depois nas outras, no mesmo commit, e tudo vai para a mesma release. As regras estão na [SPEC-0005](specs/SPEC-0005-build-e-release.md), na [SPEC-0021](specs/SPEC-0021-releases-no-repositorio.md) e na [SPEC-0022](specs/SPEC-0022-assinatura-no-macos.md).
+
+No macOS, estas variáveis fazem o `make build` assinar e notarizar. O `make release` exige as duas:
+
+```bash
+export GRIMM_SIGN_IDENTITY="Developer ID Application: Nome (TEAMID)"
+export GRIMM_NOTARY_PROFILE=grimm-notary
+```
+
+O perfil é criado uma vez, com `xcrun notarytool store-credentials grimm-notary`. Sem as variáveis, o build serve só para a sua máquina.
 
 ## Documentação
 
