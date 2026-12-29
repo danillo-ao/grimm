@@ -16,3 +16,14 @@ Fonte da verdade do comportamento do Grimm.
 | [SPEC-0006](SPEC-0006-janela-do-dmg.md) | Janela de instalação do macOS | Distribuição | Aprovada |
 | [SPEC-0007](SPEC-0007-ferramentas-do-merge.md) | Ferramentas do editor de merge | Merge | Implementada |
 | [SPEC-0008](SPEC-0008-desktop-nativo.md) | Desktop nativo em Rust | Desktop | Aprovada |
+| [SPEC-0009](SPEC-0009-resumo-e-cores-de-hash.md) | Resumo em gráficos e cores de hash | Repository (desktop) | Implementada |
+| [SPEC-0010](SPEC-0010-acoes-de-stash.md) | Ações de stash | Repository | Implementada |
+| [SPEC-0011](SPEC-0011-arvore-e-comparacao.md) | Árvore de commits, detalhes e comparação de branches | Repository | Implementada |
+| [SPEC-0012](SPEC-0012-analises-do-historico.md) | Análises do histórico | Repository | Implementada |
+| [SPEC-0013](SPEC-0013-configuracoes.md) | Configurações, atualizações e conta do GitHub | Settings, Updates e GitHub | Implementada |
+| [SPEC-0014](SPEC-0014-leitura-das-listas.md) | Leitura das listas | Repository (desktop) | Implementada |
+| [SPEC-0015](SPEC-0015-selecao-de-projetos.md) | Seletor de projetos no desktop | Workspace (desktop) | Implementada |
+| [SPEC-0016](SPEC-0016-perfil-do-github.md) | Perfil do GitHub | GitHub (desktop) | Implementada |
+| [SPEC-0017](SPEC-0017-lista-de-tags.md) | Lista de tags | Repository (desktop) | Implementada |
+| [SPEC-0018](SPEC-0018-lista-de-branches.md) | Lista de branches | Repository (desktop) | Implementada |
+| [SPEC-0019](SPEC-0019-cor-da-marca.md) | Cor da marca e cor de atenção | Desktop | Implementada |
