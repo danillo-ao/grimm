@@ -1,43 +1,212 @@
-<img src="assets/icon.png" alt="" width="96">
+<p align="center">
+  <img src="assets/icon.png" alt="Ícone do Grimm" width="128" height="128">
+</p>
 
-# Grimm
+<h1 align="center">GRIMM</h1>
 
-Git Review, Integration & Merge Manager: CLI e app desktop para macOS, Windows e Linux. Mantém vários projetos abertos, atua em um por vez, lista os elementos do Git, desenha a árvore de commits, compara branches, analisa o histórico, guarda e aplica stashes e resolve conflitos em três painéis, como no IntelliJ.
+<p align="center"><strong>G</strong>it <strong>R</strong>eview, <strong>I</strong>ntegration &amp; <strong>M</strong>erge <strong>M</strong>anager</p>
 
-## Usar
+<p align="center">
+  <img src="https://img.shields.io/badge/macOS%20%7C%20Windows%20%7C%20Linux-c41c2c" alt="macOS, Windows e Linux">
+  <img src="https://img.shields.io/badge/Git-2.31%2B-F05032?logo=git&logoColor=white" alt="Git 2.31 ou mais novo">
+  <img src="https://img.shields.io/badge/Rust-1.96%2B-000000?logo=rust" alt="Rust 1.96 ou mais novo">
+</p>
 
-```sh
-grimm open ~/projetos/loja   # abre e ativa
-grimm projects               # lista os abertos
-grimm use loja               # troca o ativo
-grimm status                 # também: branches, commits, tags, remotes, stashes
-grimm tree                   # a árvore de commits de todas as branches
-grimm show a1b2c3d           # mensagem e arquivos de um commit
-grimm fetch                  # busca dos remotes; não altera branches nem arquivos
-grimm compare frete          # com a branch padrão, ou com outra
-grimm insights               # contribuidores, linhas, horários e arquivos
-grimm stash save             # também: apply, pop, branch, drop
-grimm conflicts              # arquivos em conflito
-grimm resolve src/pedido.ts  # trecho a trecho; ou --ours, --theirs, --as-is
-grimm continue               # conclui o merge, rebase, cherry-pick ou revert
-grimm config                 # opções da CLI; --commits e --whitespace mudam
-grimm update                 # diz se há versão nova
+**Grimm** é um app desktop e uma CLI para acompanhar repositórios Git e resolver conflitos de merge. Ele mostra a árvore de commits, compara branches, analisa o histórico, guarda e aplica stashes e resolve conflitos em **três painéis, como no IntelliJ**. Você mantém vários projetos abertos e atua em um por vez. O app e a CLI usam o mesmo núcleo, a mesma lista de projetos e as mesmas configurações.
+
+![Editor de merge do Grimm com conflitos entre a main e outra branch](docs/screenshots/merge.webp)
+
+## Instalação
+
+Ainda não há release publicada, então a instalação é a partir do código. Você precisa do [Rust](https://rustup.rs) 1.96 ou mais novo, do Git 2.31 ou mais novo e do `make`. No Windows, rode os comandos pelo Git Bash.
+
+```bash
+git clone git@github.com:danillo-ao/grimm.git
+cd grimm
 ```
 
-CLI e desktop compartilham a lista de projetos e as configurações. No desktop, elas ficam em Configurações, com as atualizações e a conta do GitHub, que precisa do [`gh`](https://cli.github.com). Com ela conectada, a lateral ganha o Perfil do GitHub: contribuições, repositórios e o resto do resumo do perfil.
+**CLI:** instala o comando `grimm`.
 
-## Desenvolver
-
-Precisa de Rust e Git 2.31+. No Windows, rode o `make` pelo Git Bash.
-
-```sh
-make dev      # app desktop
-make cli      # instala a CLI
-make check    # testes, clippy e formatação
-make build    # instalador e CLI deste sistema, em dist/<versão>/
-make release  # publica na release da versão atual
+```bash
+make cli
 ```
 
-Rode `make release` primeiro em uma máquina e depois em cada uma das outras, no mesmo commit: os arquivos vão para a mesma release.
+**App desktop:** gera o instalador do seu sistema em `dist/<versão>/`.
 
-Mais: [specs](specs/README.md), [decisões](docs/adr/README.md), [glossário](docs/glossario.md) e [design](DESIGN.md).
+```bash
+make build
+```
+
+| Sistema | Instalador |
+| --- | --- |
+| macOS | `.dmg`: abra e arraste o **Grimm** para **Aplicações** |
+| Windows | `-setup.exe` |
+| Linux | `.deb` ou `.AppImage` |
+
+Os instaladores não são assinados. Se o macOS bloquear o app, abra **Ajustes do Sistema → Privacidade e Segurança** e clique em **Abrir mesmo assim**.
+
+O [GitHub CLI](https://cli.github.com) (`gh`) é opcional: só a conexão com a conta do GitHub precisa dele.
+
+## Primeiros passos
+
+No app, escolha **Abrir projeto** no seletor do topo da lateral. No terminal:
+
+```bash
+grimm open ~/projetos/loja
+```
+
+Abrir uma subpasta também funciona: o Grimm encontra a raiz do repositório. O projeto aberto passa a ser o **ativo**, e todos os outros comandos e telas agem só nele. Para trocar, use o seletor ou `grimm use <nome>`.
+
+Quando um merge, rebase, cherry-pick ou revert parar em conflito:
+
+1. Abra a seção **Conflitos** e clique em **Resolver**, ou rode `grimm conflicts` e `grimm resolve <arquivo>`.
+2. Decida cada trecho e aplique o resultado.
+3. Conclua a operação no app ou com `grimm continue`.
+
+## Funcionalidades
+
+### Conflitos de merge
+
+- Três painéis com destaque de sintaxe e rolagem sincronizada: o nosso lado, o resultado editável e o lado deles.
+- Aceita, ignora ou combina cada trecho, com desfazer para tudo.
+- Aplica de uma vez o que não conflita e, quando você pede, combina os conflitos simples, em que os lados mudaram palavras diferentes.
+- Ignora diferenças de espaço, recolhe trechos iguais e compara quaisquer duas versões lado a lado.
+- Mostra os commits de cada lado que mudaram o arquivo.
+- Binários e arquivos excluídos se resolvem escolhendo um lado.
+
+| Atalho | Ação |
+| --- | --- |
+| `F7` e `Shift+F7` | Próxima pendência e anterior |
+| `Ctrl/Cmd+Z` | Desfaz, inclusive aceitar e ignorar |
+| `Ctrl/Cmd+Enter` | Aplica o resultado |
+
+### Árvore de commits
+
+- Desenha os commits de todas as branches e tags, com as linhas de onde cada branch nasceu e se juntou.
+- Clique em um commit para ver a mensagem, os arquivos e o diff.
+- O mesmo commit tem a mesma cor de hash em todas as listas.
+
+![Árvore de commits com branches e merges](docs/screenshots/arvore.webp)
+
+### Branches
+
+- Separa as branches em ativas, antigas (sem commit há mais de 90 dias) e remotas.
+- Mostra quantos commits cada uma está atrás e à frente da branch padrão, e a distância até o upstream.
+- Compara uma branch com a padrão ou com o upstream, como em um pull request.
+- Busca as novidades dos remotes sem alterar suas branches locais nem seus arquivos.
+
+![Lista de branches com a distância até a branch padrão](docs/screenshots/branches.webp)
+
+### Resumo e Análises
+
+- **Resumo:** commits das últimas 12 semanas, autores, idade das branches e alterações por tipo.
+- **Análises:** linhas por período, contribuidores, dias e horários de trabalho, arquivos que mais mudam e extensões, com os dados dos últimos 360 dias.
+
+![Resumo do projeto em gráficos](docs/screenshots/resumo.webp)
+
+![Análises do histórico do projeto](docs/screenshots/analises.webp)
+
+### Outras seções
+
+| Seção | O que faz |
+| --- | --- |
+| Alterações | Lista os arquivos alterados, com o estado no índice e na pasta |
+| Commits, Tags e Remotes | Listas com busca; commits e tags abrem os detalhes do commit |
+| Stashes | Guarda, aplica, aplica e remove, exclui ou cria uma branch a partir do stash |
+| Perfil do GitHub | Contribuições e repositórios da conta conectada. Só aparece com a conta conectada |
+| Configurações | Comportamento do app e da CLI, atualizações e conta do GitHub |
+
+## Linha de comando
+
+| Comando | O que faz |
+| --- | --- |
+| `grimm open [pasta]` | Abre um projeto e o torna ativo |
+| `grimm projects` | Lista os projetos abertos |
+| `grimm use <projeto>` | Troca o projeto ativo |
+| `grimm close <projeto>` | Tira da lista, sem apagar nada do disco |
+| `grimm status` | HEAD e arquivos alterados |
+| `grimm branches`, `commits`, `tags`, `remotes`, `stashes` | Listam cada elemento |
+| `grimm tree [-n 50]` | Desenha a árvore de commits |
+| `grimm show <commit>` | Mensagem e arquivos de um commit |
+| `grimm compare <branch> [base]` | Compara com a branch padrão ou com outra |
+| `grimm insights` | Análises do histórico |
+| `grimm fetch` | Busca as novidades dos remotes |
+| `grimm stash save`, `apply`, `pop`, `branch`, `drop` | Ações de stash |
+| `grimm conflicts` | Lista os arquivos em conflito |
+| `grimm resolve <arquivo>` | Pergunta trecho a trecho, ou use `--ours`, `--theirs` ou `--as-is` |
+| `grimm continue` | Conclui o merge, rebase, cherry-pick ou revert |
+| `grimm config` | Mostra as opções da CLI; `--commits` e `--whitespace` as mudam |
+| `grimm update` | Diz se há versão nova |
+
+`grimm help <comando>` mostra todas as opções.
+
+## Como funciona
+
+```mermaid
+flowchart LR
+    CLI[CLI<br/>grimm] --> CORE
+    APP[App desktop<br/>egui] --> CORE
+    CORE[Núcleo<br/>grimm-core]
+    CORE --> GIT[git] --> REPO[(Projeto ativo)]
+    CORE --> CONF[(Projetos e<br/>configurações)]
+    CORE -. conta e perfil .-> GH[gh]
+    CORE -. versão nova .-> CURL[curl]
+```
+
+O Grimm chama o `git` instalado no sistema. Por isso a sua configuração, os hooks, a assinatura de commits, os filtros e o LFS funcionam como no terminal.
+
+## Princípios
+
+| Princípio | Significado |
+| --- | --- |
+| Um projeto por vez | Vários ficam abertos, mas toda ação atinge só o projeto ativo. |
+| Nada é sobrescrito sem aviso | O editor não grava sobre um arquivo que mudou depois de ter sido lido. |
+| Credenciais protegidas | Usuário e senha embutidos na URL de um remote nunca aparecem, e o token do GitHub fica com o `gh`. |
+| Regra no núcleo | O app e a CLI só traduzem entrada e saída, e por isso se comportam igual. |
+| Spec antes de código | Todo comportamento nasce de uma spec. Specs na `main` são imutáveis. |
+
+## Limitações conhecidas
+
+- Não faz `pull`, `push` nem commits avulsos, e não cria, troca ou exclui branches, fora a criada a partir de um stash.
+- Não inicia nem aborta um merge. Ele entra quando a operação para em conflito.
+- Aceita uma conta do GitHub por vez, sem GitHub Enterprise.
+- O app tem só tema escuro.
+- A conferência manual do app no Windows e no Linux ainda está pendente.
+
+## Desenvolvimento
+
+| Comando | O que faz |
+| --- | --- |
+| `make dev` | Roda o app a partir do código |
+| `make cli` | Instala a CLI a partir do código |
+| `make test` | Testes do núcleo, da CLI e do app |
+| `make check` | Testes, `clippy` e formatação |
+| `make build` | Gera o instalador e a CLI deste sistema em `dist/<versão>/` |
+| `make release` | Publica os arquivos deste sistema na release da versão atual |
+
+`make help` lista todos os comandos. Cada sistema gera os próprios arquivos: rode `make release` em uma máquina e depois nas outras, no mesmo commit, e tudo vai para a mesma release. As regras estão na [SPEC-0005](specs/SPEC-0005-build-e-release.md).
+
+## Documentação
+
+| Documento | Conteúdo |
+| --- | --- |
+| [specs/](specs/README.md) | Índice e status das specs |
+| [docs/adr/](docs/adr/README.md) | Decisões de arquitetura |
+| [docs/glossario.md](docs/glossario.md) | Vocabulário do projeto |
+| [DESIGN.md](DESIGN.md) | Decisões de design do app |
+
+## Estrutura do repositório
+
+```
+grimm/
+├── crates/grimm-core/  # núcleo: domínio, casos de uso e acesso ao Git
+├── apps/cli/           # comando grimm
+├── apps/desktop/       # app desktop em Rust (egui)
+├── specs/              # specs (fonte da verdade do comportamento)
+├── docs/               # ADRs, glossário e telas
+└── assets/             # marca
+```
+
+## Contribuindo
+
+Leia as [specs](specs/README.md) antes de mudar qualquer comportamento: sem spec para a mudança, escreva a spec primeiro. Todo critério de aceite tem um teste que cita o id dele, fora os de verificação manual. Rode `make check` antes de enviar.
