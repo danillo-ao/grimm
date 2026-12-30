@@ -12,8 +12,8 @@ use std::ops::Range;
 use std::path::PathBuf;
 
 use eframe::egui::{
-    Align, CentralPanel, Color32, Context, Frame, Id, Key, Layout, Margin, Mesh, Modifiers, Painter, Panel,
-    Pos2, Rect, Response, Role, Sense, Stroke, Ui, UiBuilder, WidgetInfo, lerp, pos2, vec2,
+    Align, CentralPanel, Context, Frame, Id, Key, Layout, Margin, Mesh, Modifiers, Painter, Panel, Pos2,
+    Rect, Response, Role, Sense, Stroke, Ui, UiBuilder, WidgetInfo, lerp, pos2, vec2,
 };
 use grimm_core::contexts::merge::application::OpenDocument;
 use grimm_core::contexts::merge::domain::resolution::{ChunkState, Decision, Resolution};
@@ -207,6 +207,18 @@ fn by_line(
     found
 }
 
+/// Sorts the marks and makes one of those that meet: both sides may change the same word.
+fn join(words: &mut Vec<(usize, Range<usize>, layout::Look)>) {
+    words.sort_by_key(|(line, range, _)| (*line, range.start));
+    words.dedup_by(|(line, next, _), (kept_line, kept, _)| {
+        let meet = line == kept_line && next.start <= kept.end;
+        if meet {
+            kept.end = kept.end.max(next.end);
+        }
+        meet
+    });
+}
+
 impl Derived {
     fn update(&mut self, r: &Resolution, settings: &Settings, unfolded: &HashSet<usize>) {
         let key = (r.version(), settings.clone(), unfolded.len());
@@ -239,7 +251,7 @@ impl Derived {
             }
         }
         for marks in &mut self.marks {
-            marks.words.sort_by_key(|(line, range, _)| (*line, range.start));
+            join(&mut marks.words);
         }
     }
 
@@ -908,7 +920,11 @@ impl MergeView {
         }
         for (index, c) in chunks() {
             let y = outer.y(c.chunk.range(side).start);
-            if c.done[side as usize] || y + CHUNK_BUTTON.y < rect.top() || y > rect.bottom() {
+            if y + CHUNK_BUTTON.y < rect.top() || y > rect.bottom() {
+                continue;
+            }
+            if c.done[side as usize] {
+                self.chunk_mark(&ui, side, index, c, y);
                 continue;
             }
             clicked = clicked.or(self.chunk_buttons(&mut ui, side, index, c, y).map(|pick| (index, pick)));
@@ -916,14 +932,40 @@ impl MergeView {
         clicked
     }
 
+    /// What a chunk is called when read aloud.
+    fn chunk_name(&self, side: Side, index: usize, c: &ChunkState) -> String {
+        let what = if c.chunk.kind == ChunkKind::Conflict { "conflito" } else { "mudança" };
+        format!("{what} {}, de {}", index + 1, self.label(side))
+    }
+
+    /// What was done with a side, where its buttons were.
+    fn chunk_mark(&self, ui: &Ui, side: Side, index: usize, c: &ChunkState, y: f32) {
+        let (icon, word, color) = if c.taken[side as usize] {
+            (icon!("accepted"), "Aceito", TEXT)
+        } else {
+            (icon!("ignored"), "Ignorado", TEXT_SOFT)
+        };
+        let rect = ui.max_rect();
+        let left = match side {
+            Side::Ours => rect.left() + SPACE_1,
+            Side::Theirs => rect.right() - SPACE_1 - CHUNK_BUTTON.x,
+        };
+        let place = Rect::from_min_size(pos2(left, y), CHUNK_BUTTON);
+        let response = ui.interact(place, ui.scope_id().with((index, "mark")), Sense::hover());
+        let name = format!("{word}: {}", self.chunk_name(side, index, c));
+        response.widget_info(|| WidgetInfo::labeled(Role::Image, true, &name));
+        paint_icon(ui, icon, place.center(), 16.0, color);
+        response.on_hover_text(word);
+    }
+
     fn chunk_buttons(&self, ui: &mut Ui, side: Side, index: usize, c: &ChunkState, y: f32) -> Option<Pick> {
         const OURS: &[Side] = &[Side::Ours];
         const THEIRS: &[Side] = &[Side::Theirs];
         let this = if side == Side::Ours { OURS } else { THEIRS };
         let conflict = c.chunk.kind == ChunkKind::Conflict;
-        let what = format!("{} {}", if conflict { "conflito" } else { "mudança" }, index + 1);
-        let from = format!("{what}, de {}", self.label(side));
-        let (icon, verb) = match (c.taken, side) {
+        let what = format!("conflito {}", index + 1);
+        let from = self.chunk_name(side, index, c);
+        let (icon, verb) = match (c.is_taken(), side) {
             (true, _) => (icon!("append"), "Acrescentar abaixo"),
             (false, Side::Ours) => (icon!("accept-ours"), "Aceitar"),
             (false, Side::Theirs) => (icon!("accept-theirs"), "Aceitar"),
@@ -1060,9 +1102,8 @@ fn ribbon(painter: &Painter, rect: Rect, left: [f32; 2], right: [f32; 2], look: 
         }
         painter.add(mesh);
     }
-    let edge: Color32 = if done { look.edge().gamma_multiply(0.6) } else { look.edge() };
     for curve in [top, bottom] {
-        painter.line(curve, Stroke::new(1.0, edge));
+        painter.line(curve, Stroke::new(1.0, look.outline(done)));
     }
 }
 
@@ -1076,5 +1117,14 @@ mod tests {
         assert_eq!(split(1..4), [(5, 1..2), (6, 0..1)]);
         assert_eq!(split(3..9), [(6, 0..2), (8, 0..2)]);
         assert_eq!(split(2..3), []);
+    }
+
+    #[test]
+    fn spec_0025_ca_02_marks_that_meet_become_one() {
+        let look = layout::Look::Conflict;
+        let mut words =
+            vec![(1, 4..9, look), (2, 0..3, look), (1, 9..10, look), (1, 4..8, look), (1, 11..12, look)];
+        join(&mut words);
+        assert_eq!(words, [(1, 4..10, look), (1, 11..12, look), (2, 0..3, look)]);
     }
 }

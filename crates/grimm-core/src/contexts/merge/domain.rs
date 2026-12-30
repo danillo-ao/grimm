@@ -324,7 +324,19 @@ pub fn word_changes(a: &str, b: &str, whitespace: Whitespace) -> Vec<(Range<usiz
         .filter(|(tag, ..)| *tag != DiffTag::Equal)
         .map(|(_, old, new)| (span(a, &places_a, old), span(b, &places_b, new)))
         .filter(|(old, new)| whitespace != Whitespace::Trim || !is_edge_spacing(a, old, b, new))
+        .map(|(old, new)| {
+            let [bare_old, bare_new] = [bare(a, &old), bare(b, &new)];
+            // With spacing around both, the spacing itself may be what changed.
+            if bare_old == old || bare_new == new { (bare_old, bare_new) } else { (old, new) }
+        })
         .collect()
+}
+
+/// The range without the spacing around its words. Spacing alone stays.
+fn bare(text: &str, range: &Range<usize>) -> Range<usize> {
+    let part = &text[range.clone()];
+    let start = range.start + part.len() - part.trim_start().len();
+    if part.trim().is_empty() { range.clone() } else { start..start + part.trim().len() }
 }
 
 /// A line break is never only spacing: it changes which lines match.
@@ -582,6 +594,19 @@ mod tests {
         assert_eq!(marked("soma(a, b)", "soma(a,  b)", Trim).len(), 1);
         assert_eq!(marked("  a = b", "a  = b", Ignore), []);
         assert_eq!(marked("a b", "a\nb", Ignore).len(), 1);
+    }
+
+    #[test]
+    fn spec_0025_ca_01_spacing_around_a_word_is_not_marked() {
+        let marked = |a: &'static str, b: &'static str| -> Vec<(&str, &str)> {
+            word_changes(a, b, Whitespace::Keep).into_iter().map(|(x, y)| (&a[x], &b[y])).collect()
+        };
+        assert_eq!(marked("fim", "fim da 1.1.0"), [("", "da 1.1.0")]);
+        assert_eq!(marked("fim da 1.1.0\n", "fim"), [("da 1.1.0", "")]);
+        assert_eq!(marked("frete;", "frete é;"), [("", "é")]);
+        // Spacing that changed on its own, or along with the word.
+        assert_eq!(marked("a b", "a  b"), [(" ", "  ")]);
+        assert_eq!(marked("a b", "a  c"), [(" b", "  c")]);
     }
 
     #[test]

@@ -24,7 +24,7 @@ pub const ON_PRIMARY: Color32 = hex(0xfaf4ed); // oklch(97% 0.012 72)
 // Amber asks for attention: conflicts, failures and what deletes. Always next to the words that say so.
 pub const ALERT: Color32 = hex(0xf5ad53); // oklch(80% 0.135 70)
 pub const ALERT_FILL: Color32 = hex(0x3e290f); // oklch(30% 0.05 68)
-// Dark enough for the comment color to stay readable on top; the underline carries the rest.
+// Dark enough for the comment color to stay readable on top; the outline carries the rest.
 pub const ALERT_WORD: Color32 = hex(0x4f320e); // oklch(34.5% 0.065 68)
 pub const FOCUS: Color32 = hex(0xf0dec9); // oklch(91% 0.035 72)
 
@@ -110,6 +110,8 @@ pub const SPACE_2: f32 = 8.0;
 pub const SPACE_3: f32 = 12.0;
 pub const SPACE_4: f32 = 16.0;
 pub const SPACE_6: f32 = 24.0;
+/// Of a mark inside a line of code.
+pub const RADIUS_SM: u8 = 3;
 pub const RADIUS: u8 = 6;
 pub const RADIUS_LG: u8 = 10;
 /// Height of buttons, fields and menu items.

@@ -47,6 +47,11 @@ impl Look {
         }
     }
 
+    /// Once settled, the color of the state is gone: it would read as something left to decide.
+    pub fn outline(self, done: bool) -> Color32 {
+        if done { LINE_STRONG } else { self.edge() }
+    }
+
     /// Added and deleted text has nothing to compare word by word.
     pub fn word(self) -> Color32 {
         if self == Self::Conflict { ALERT_WORD } else { MODIFIED_WORD }

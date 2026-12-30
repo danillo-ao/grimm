@@ -14,6 +14,7 @@ use std::process::Command;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use eframe::egui::epaint::{ClippedShape, ColorMode, Shape};
 use eframe::egui::{
     Event, ImeEvent, Key, Modifiers, MouseWheelSource, MouseWheelUnit, OutputCommand, PointerButton,
     TouchPhase, ViewportCommand, ViewportEvent, ViewportId, vec2,
@@ -24,6 +25,7 @@ use tempfile::TempDir;
 
 use crate::app::App;
 use crate::backend;
+use crate::tokens::ALERT;
 
 const FILE: &str = "src/pedido.ts";
 
@@ -414,6 +416,48 @@ fn a_right_click_acts_on_the_change_under_it() {
     click(&mut window, "Ficar só com desconto");
     click(&mut window, "Resultado, editável");
     assert!(result(&mut window).contains("linha 29\ntrinta deles\nlinha 31"));
+}
+
+#[test]
+fn spec_0024_ca_02_the_mark_says_what_was_done_with_each_side() {
+    let fixture = Fixture::new();
+    fixture.conflicted();
+    let mut window = merging();
+    click(&mut window, "Ignorar: conflito 2, de main");
+    assert!(has(&window, "Ignorado: conflito 2, de main"));
+    assert!(has(&window, "Aceitar: conflito 2, de desconto"));
+    click(&mut window, "Aceitar: conflito 2, de desconto");
+    assert!(has(&window, "Aceito: conflito 2, de desconto"));
+    click(&mut window, "Aceitar: mudança 1, de main");
+    // The other side did not change there, so it has nothing to say.
+    assert!(has(&window, "Aceito: mudança 1, de main") && !has(&window, "mudança 1, de desconto"));
+
+    click(&mut window, "Desfazer");
+    click(&mut window, "Desfazer");
+    assert!(!has(&window, "Aceito: ") && has(&window, "Ignorado: conflito 2, de main"));
+    assert!(has(&window, "Aceitar: conflito 2, de desconto"));
+}
+
+#[test]
+fn spec_0024_ca_03_a_settled_conflict_is_no_longer_amber() {
+    let fixture = Fixture::new();
+    fixture.conflicted();
+    let mut window = merging();
+    let amber = |window: &Window| {
+        let shapes = window.output().shapes.iter();
+        let amber = |shape: &&ClippedShape| match &shape.shape {
+            Shape::LineSegment { stroke, .. } => stroke.color == ALERT,
+            Shape::Path(path) => path.stroke.color == ColorMode::Solid(ALERT),
+            _ => false,
+        };
+        shapes.filter(amber).count()
+    };
+    let before = amber(&window);
+    click(&mut window, "Ignorar: conflito 2, de main");
+    let half = amber(&window);
+    assert!(0 < half && half < before, "{before} {half}");
+    click(&mut window, "Aceitar: conflito 2, de desconto");
+    assert_eq!(amber(&window), 0);
 }
 
 /// A project with one commit and `messages.len()` stashes, the last message on top.

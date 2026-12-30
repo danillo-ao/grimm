@@ -69,10 +69,11 @@ IBM Plex Sans na interface, JetBrains Mono em código, caminhos e hashes. Sem li
 
 ## Merge
 
-A assinatura do produto são as faixas que ligam cada mudança ao lugar dela no resultado. Preenchida: falta decidir. Só o contorno: tratada. Os botões ficam nas faixas, com o aceitar do lado do resultado.
+A assinatura do produto são as faixas que ligam cada mudança ao lugar dela no resultado. Preenchida, na cor do estado: falta decidir. Só o contorno, neutro (`LINE_STRONG`): tratada. Os botões ficam nas faixas, com o aceitar do lado do resultado.
 
 - **Barra em duas linhas**: o arquivo em cima, as ferramentas embaixo. À esquerda o que muda o resultado, à direita o que muda a visualização, como no IntelliJ.
-- **Palavra diferente** usa `ALERT_WORD` ou `MODIFIED_WORD` e um sublinhado da cor do estado, para não depender só do tom do fundo.
+- **Trecho tratado** perde a cor do estado, porque âmbar sem preenchimento ainda parece conflito. No lugar dos botões fica o que foi feito com o lado: círculo com tique para aceito, em `TEXT`, e círculo com traço para ignorado, em `TEXT_SOFT`. O círculo é estado; o ícone solto é ação. Nada de verde: ali ele quer dizer adição.
+- **Palavra diferente** fica em uma caixa com `ALERT_WORD` ou `MODIFIED_WORD` e contorno da cor do estado, para não depender só do tom do fundo. A caixa é mais baixa que a linha: encostada na borda da faixa, ela sumia. O espaço em volta da palavra fica fora.
 - **Trecho recolhido** é uma linha neutra com a contagem. Sem cor de estado: ali não há nada a decidir.
 - **Menu e ajustes** abrem sobre a tela, com o clique direito dando as mesmas ações das faixas para uma seleção inteira.
 

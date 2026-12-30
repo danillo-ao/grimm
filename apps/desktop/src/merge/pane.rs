@@ -13,8 +13,8 @@ use eframe::egui::text::{CCursor, LayoutJob, TextFormat};
 use eframe::egui::text_selection::visuals::paint_text_cursor;
 use eframe::egui::{
     Align2, Color32, CursorIcon, Event, EventFilter, Galley, IMEPurpose, Id, ImeEvent, Key, Modifiers,
-    Painter, Pos2, Rect, Response, Role, ScrollArea, Sense, Stroke, Ui, UiBuilder, Vec2, WidgetInfo, pos2,
-    vec2,
+    Painter, Pos2, Rect, Response, Role, ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2,
+    WidgetInfo, pos2, vec2,
 };
 use grimm_core::contexts::merge::domain::resolution::{Position, Resolution};
 use unicode_segmentation::UnicodeSegmentation;
@@ -49,7 +49,7 @@ impl Doc<'_> {
 pub struct Band {
     pub lines: Lines,
     pub look: Look,
-    /// Leaves only the outline.
+    /// Leaves only a neutral outline.
     pub done: bool,
 }
 
@@ -202,6 +202,11 @@ fn places(galley: &Galley, range: Range<usize>) -> Vec<Rect> {
         first += count;
     }
     found
+}
+
+/// The box of a word that differs. It is shorter than the line, to stay off the edges of the band.
+fn word_box(place: Rect) -> Rect {
+    place.expand2(vec2(1.0, -2.0))
 }
 
 impl Pane {
@@ -850,8 +855,9 @@ impl Pane {
             while let Some((_, range, look)) = words.next_if(|(marked, ..)| *marked == index) {
                 for place in places(&galley, chars(line, range.start)..chars(line, range.end)) {
                     let place = place.translate(at.to_vec2());
-                    text.rect_filled(place, 0, look.word());
-                    text.hline(place.x_range(), place.bottom() - 0.5, Stroke::new(1.0, look.edge()));
+                    // Softer than the edge of the band, which comes first.
+                    let edge = Stroke::new(1.0, look.edge().gamma_multiply(0.7));
+                    text.rect(word_box(place), RADIUS_SM, look.word(), edge, StrokeKind::Inside);
                 }
             }
             if selection.start < selection.end && (selection.start.line..=selection.end.line).contains(&index)
@@ -901,7 +907,7 @@ impl Pane {
     fn paint_band(&self, painter: &Painter, band: &Band) {
         let Range { start, end } = band.lines;
         let top = self.y(start);
-        let edge = Stroke::new(1.0, band.look.edge());
+        let edge = Stroke::new(1.0, band.look.outline(band.done));
         let x = self.rect.x_range();
         if start == end {
             painter.hline(x, top - 0.5, edge);
@@ -980,6 +986,14 @@ mod tests {
         assert_eq!(word_start("foo.bar  "), 4);
         assert_eq!(word_start("ação"), 0);
         assert_eq!((word_end(""), word_start("")), (0, 0));
+    }
+
+    #[test]
+    fn spec_0025_ca_03_the_box_of_a_word_stays_inside_the_line() {
+        let line = Rect::from_min_size(pos2(40.0, 100.0), vec2(30.0, CODE_LINE));
+        let word = word_box(line);
+        assert!(word.top() - 1.0 > line.top() && word.bottom() + 1.0 < line.bottom());
+        assert!(word.x_range().contains(line.left()) && word.x_range().contains(line.right()));
     }
 
     #[test]

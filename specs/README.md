@@ -31,3 +31,5 @@ Fonte da verdade do comportamento do Grimm.
 | [SPEC-0021](SPEC-0021-releases-no-repositorio.md) | Releases no repositório do código | Distribuição e Updates | Implementada |
 | [SPEC-0022](SPEC-0022-assinatura-no-macos.md) | Assinatura e notarização no macOS | Distribuição | Implementada |
 | [SPEC-0023](SPEC-0023-lista-de-conflitos.md) | Lista de conflitos | Merge (desktop) | Implementada |
+| [SPEC-0024](SPEC-0024-trechos-tratados.md) | Trechos já tratados no editor de merge | Merge | Implementada |
+| [SPEC-0025](SPEC-0025-destaque-de-palavras.md) | Destaque de palavras no merge | Merge | Implementada |

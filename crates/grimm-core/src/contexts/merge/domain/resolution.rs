@@ -16,13 +16,13 @@ pub struct ChunkState {
     pub result: Range<usize>,
     /// Sides, by `Side as usize`, that no longer wait for a decision.
     pub done: [bool; 2],
-    /// A side was accepted, so accepting the other one appends to it.
-    pub taken: bool,
+    /// Sides, by `Side as usize`, whose text was accepted into the result.
+    pub taken: [bool; 2],
 }
 
 impl ChunkState {
     fn new(chunk: Chunk) -> Self {
-        Self { result: chunk.base.clone(), done: undecided(chunk.kind), taken: false, chunk }
+        Self { result: chunk.base.clone(), done: undecided(chunk.kind), taken: [false; 2], chunk }
     }
 
     pub fn is_pending(&self) -> bool {
@@ -30,12 +30,24 @@ impl ChunkState {
     }
 
     pub fn is_touched(&self) -> bool {
-        self.taken || self.done != undecided(self.chunk.kind)
+        self.is_taken() || self.done != undecided(self.chunk.kind)
+    }
+
+    /// A side was accepted, so accepting the other one appends to it.
+    pub fn is_taken(&self) -> bool {
+        self.taken != [false; 2]
     }
 
     /// `side` changed something here.
     pub fn concerns(&self, side: Side) -> bool {
         self.chunk.kind != if side == Side::Ours { ChunkKind::Theirs } else { ChunkKind::Ours }
+    }
+
+    fn take(&mut self, side: Side) {
+        self.taken[side as usize] = true;
+        if self.chunk.kind == ChunkKind::Both {
+            self.taken = [true; 2];
+        }
     }
 
     fn settle(&mut self, side: Side, both: bool) {
@@ -139,7 +151,7 @@ impl Resolution {
     }
 
     fn taken(&self) -> Vec<bool> {
-        self.chunks.iter().map(|c| c.taken).collect()
+        self.chunks.iter().map(ChunkState::is_taken).collect()
     }
 
     /// Leaving now would lose something.
@@ -186,7 +198,8 @@ impl Resolution {
             for c in &mut r.chunks {
                 c.result = c.chunk.range(side).clone();
                 c.done = DECIDED;
-                c.taken = true;
+                c.taken = [false; 2];
+                c.take(side);
             }
         });
     }
@@ -209,7 +222,7 @@ impl Resolution {
             for i in simple {
                 let combined = r.chunks[i].chunk.resolution.clone().unwrap_or_default();
                 splices.push(r.rewrite(i, r.chunks[i].result.clone(), combined));
-                (r.chunks[i].done, r.chunks[i].taken) = (DECIDED, true);
+                (r.chunks[i].done, r.chunks[i].taken) = (DECIDED, [true; 2]);
             }
         });
     }
@@ -222,7 +235,7 @@ impl Resolution {
                 let start = r.start[r.chunks[i].chunk.base.clone()].to_vec();
                 splices.push(r.rewrite(i, r.chunks[i].result.clone(), start));
                 let c = &mut r.chunks[i];
-                (c.done, c.taken) = (undecided(c.chunk.kind), false);
+                (c.done, c.taken) = (undecided(c.chunk.kind), [false; 2]);
             }
         });
     }
@@ -314,9 +327,9 @@ impl Resolution {
             let c = &self.chunks[i];
             let lines = self.sides[side as usize][c.chunk.range(side).clone()].to_vec();
             // Below what the chunk already has, instead of in its place.
-            let target = if c.taken { c.result.end..c.result.end } else { c.result.clone() };
+            let target = if c.is_taken() { c.result.end..c.result.end } else { c.result.clone() };
             splices.push(self.rewrite(i, target, lines));
-            self.chunks[i].taken = true;
+            self.chunks[i].take(side);
             self.chunks[i].settle(side, only);
         }
     }
@@ -636,5 +649,28 @@ mod tests {
         assert!(r.is_dirty());
         r.undo();
         assert!(!r.is_dirty());
+    }
+
+    #[test]
+    fn spec_0024_ca_01_each_side_knows_if_it_was_accepted() {
+        let taken = |r: &Resolution| r.chunks.iter().map(|c| c.taken).collect::<Vec<_>>();
+        let (none, ours, theirs, both) = ([false; 2], [true, false], [false, true], [true; 2]);
+        assert_eq!(taken(&sample().skip(1, Ours).pick(1, Theirs)), [none, theirs, none]);
+        assert_eq!(taken(&sample().pick(1, Ours).pick(1, Theirs)), [none, both, none]);
+
+        let mut r = sample();
+        r.accept(&[Decision { chunk: 1, side: Ours }], true);
+        assert_eq!(taken(&r), [none, ours, none]);
+        r.accept_file(Theirs);
+        assert_eq!(taken(&r), [theirs; 3]);
+        r.reopen(None);
+        assert_eq!(taken(&r), [none; 3]);
+
+        let mut r = simple(&["XY"]);
+        r.resolve_simple(Some(&[1]));
+        assert_eq!(taken(&r), [none, both, none]);
+
+        // The same change on both sides: accepting one accepts the other.
+        assert_eq!(taken(&resolution("a\n", "b\n", "b\n").pick(0, Ours)), [both]);
     }
 }
