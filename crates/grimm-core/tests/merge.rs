@@ -2,7 +2,7 @@ mod support;
 
 use grimm_core::Error;
 use grimm_core::contexts::merge::application::Merges;
-use grimm_core::contexts::merge::domain::{OperationKind, Side, SideState, Whitespace};
+use grimm_core::contexts::merge::domain::{Obstacle, OperationKind, Side, SideState, Whitespace};
 use grimm_core::contexts::merge::infrastructure::GitMergeRepository;
 use support::Repo;
 
@@ -23,7 +23,7 @@ fn spec_0003_ca_03_and_ca_05_modify_against_delete() {
         repo.merge_conflict("a.txt", b"1\n", None, Some(b"2\n"));
         let files = merges(&repo).session().unwrap().files;
         assert_eq!((files[0].ours, files[0].theirs), (SideState::Deleted, SideState::Modified));
-        assert!(!files[0].editable);
+        assert_eq!(files[0].obstacle, Some(Obstacle::MissingSide));
 
         merges(&repo).take("a.txt", side).unwrap();
         assert!(merges(&repo).session().unwrap().files.is_empty());
@@ -76,6 +76,79 @@ fn spec_0003_ca_08_binary_files_only_accept_a_side() {
     assert!(matches!(merges(&repo).open("logo.png", Whitespace::Keep), Err(Error::NotMergeable(_))));
     merges(&repo).take("logo.png", Side::Theirs).unwrap();
     assert_eq!(repo.read("logo.png"), "\0deles");
+}
+
+#[test]
+fn spec_0023_ca_04_only_text_is_offered_to_the_editor() {
+    let repo = Repo::new();
+    // Base, ours and theirs. The editor reads the three.
+    let files: [(&str, [&[u8]; 3]); 6] = [
+        ("base.bin", [b"\x00base", b"nosso\n", b"deles\n"]),
+        ("latin1.txt", [b"base\n", b"nosso\n", b"pre\xe7o\n"]),
+        ("logo.png", [b"\x00base", b"\x00nosso", b"\x00deles"]),
+        ("preço.txt", ["ação\n".as_bytes(), "opção\n".as_bytes(), "seção\n\n".as_bytes()]),
+        ("texto.txt", [b"base\n", b"nosso\n", b"deles\n"]),
+        ("vazio.txt", [b"base\n", b"", b"deles\n"]),
+    ];
+    let commit = |version: usize| {
+        files.iter().for_each(|(path, versions)| repo.write(path, versions[version]));
+        repo.commit("versão");
+    };
+    commit(0);
+    repo.git(&["checkout", "-qb", "feature"]);
+    commit(2);
+    repo.git(&["checkout", "-q", "main"]);
+    commit(1);
+    assert!(!repo.try_git(&["merge", "feature"]).0);
+
+    let listed = merges(&repo).session().unwrap().files;
+    let found: Vec<_> = listed.iter().map(|file| (file.path.as_str(), file.obstacle)).collect();
+    let expected = [
+        ("base.bin", Some(Obstacle::Binary)),
+        ("latin1.txt", Some(Obstacle::NotUtf8)),
+        ("logo.png", Some(Obstacle::Binary)),
+        ("preço.txt", None),
+        ("texto.txt", None),
+        ("vazio.txt", None),
+    ];
+    assert_eq!(found, expected);
+    for (path, obstacle) in expected {
+        assert_eq!(merges(&repo).open(path, Whitespace::Keep).is_ok(), obstacle.is_none(), "{path}");
+    }
+
+    // What the app suggests: merged elsewhere, the file is taken as it is, in its own encoding.
+    assert!(matches!(merges(&repo).accept_disk("latin1.txt"), Err(Error::MarkersLeft(_))));
+    repo.write("latin1.txt", b"nosso pre\xe7o\n");
+    merges(&repo).accept_disk("latin1.txt").unwrap();
+    assert_eq!(std::fs::read(repo.root().join("latin1.txt")).unwrap(), b"nosso pre\xe7o\n");
+    assert!(merges(&repo).session().unwrap().files.iter().all(|file| file.path != "latin1.txt"));
+}
+
+#[test]
+fn spec_0023_ca_05_links_and_submodules_say_what_they_are() {
+    let repo = Repo::new();
+    repo.write("a.txt", "a\n");
+    repo.commit("base");
+    let commit = repo.git(&["rev-parse", "HEAD"]);
+    let blobs = ["1", "2", "3"].map(|text| {
+        repo.write("blob", text);
+        repo.git(&["hash-object", "-w", "blob"])
+    });
+    // Only the index matters, and Windows may not allow links.
+    for (path, mode, hashes) in
+        [("atual", "120000", blobs), ("modulo", "160000", [commit.clone(), "1".repeat(40), "2".repeat(40)])]
+    {
+        let stages: String =
+            (1..).zip(hashes).map(|(stage, hash)| format!("{mode} {hash} {stage}\t{path}\n")).collect();
+        repo.write("stages", stages);
+        let input = std::fs::File::open(repo.root().join("stages")).unwrap();
+        let mut git = std::process::Command::new("git");
+        git.arg("-C").arg(repo.root()).args(["update-index", "--index-info"]).stdin(input);
+        assert!(git.status().unwrap().success());
+    }
+    let listed = merges(&repo).session().unwrap().files;
+    let found: Vec<_> = listed.iter().map(|file| (file.path.as_str(), file.obstacle)).collect();
+    assert_eq!(found, [("atual", Some(Obstacle::Symlink)), ("modulo", Some(Obstacle::Submodule))]);
 }
 
 #[test]

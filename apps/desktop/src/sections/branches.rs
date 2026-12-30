@@ -1,6 +1,6 @@
 //! The branches, as on their page on GitHub (SPEC-0018).
 
-use eframe::egui::{Align2, CornerRadius, Id, Role, WidgetInfo};
+use eframe::egui::{Align2, Id, Role, WidgetInfo};
 use grimm_core::contexts::repository::domain::Branch;
 
 use super::*;
@@ -156,17 +156,7 @@ fn list(
     }
     columns.push(("", Fixed(ICON_ACTION)));
     let widths = widths(&columns, width);
-    let cells = |rect: Rect| {
-        let mut left = rect.left() + SPACE_4;
-        widths
-            .iter()
-            .map(|width| {
-                let cell = Rect::from_x_y_ranges(left..=left + width - SPACE_4, rect.y_range());
-                left += width;
-                cell
-            })
-            .collect::<Vec<_>>()
-    };
+    let cells = |rect: Rect| cells(rect.shrink2(vec2(SPACE_4, 0.0)), &widths);
     let title = |text| crate::ui::text(text, TEXT_SM, Weight::Medium, TEXT_SOFT);
 
     ui.spacing_mut().item_spacing.y = 0.0;

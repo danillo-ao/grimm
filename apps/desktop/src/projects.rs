@@ -42,7 +42,7 @@ fn folder(view: &ProjectView) -> &Path {
 }
 
 /// The path without as much of its start as it takes for `fits`: the end is what tells folders apart.
-fn short_path(path: &Path, fits: impl Fn(&str) -> bool) -> String {
+pub fn short_path(path: &Path, fits: impl Fn(&str) -> bool) -> String {
     let home =
         std::env::home_dir().and_then(|home| path.strip_prefix(home).ok().map(|p| Path::new("~").join(p)));
     let full = home.as_deref().unwrap_or(path).to_string_lossy().into_owned();

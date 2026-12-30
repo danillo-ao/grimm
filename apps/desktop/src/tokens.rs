@@ -168,6 +168,7 @@ mod tests {
     fn spec_0019_ca_01_text_can_be_read_on_the_brand_and_on_a_conflict() {
         let mut pairs = vec![(ON_PRIMARY, PRIMARY), (ON_PRIMARY, PRIMARY_HOVER)];
         pairs.extend([BG, BG_SIDE, BG_RAISED, BG_HOVER, ALERT_FILL, PANEL[0]].map(|fill| (ALERT, fill)));
+        pairs.extend([BG, BG_HOVER].into_iter().flat_map(|fill| [(MODIFIED, fill), (ADDED, fill)]));
         for fill in [ALERT_FILL, ALERT_WORD] {
             let code = [SYNTAX_KEYWORD, SYNTAX_STRING, SYNTAX_NUMBER, SYNTAX_COMMENT, SYNTAX_FUNCTION];
             pairs.extend(code.map(|color| (color, fill)));

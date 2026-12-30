@@ -1,11 +1,11 @@
-//! The listings as the person reads them (SPEC-0014, SPEC-0017 and SPEC-0018).
+//! The listings as the person reads them (SPEC-0014, SPEC-0017, SPEC-0018 and SPEC-0023).
 
 use eframe::egui::{Key, Modifiers, Shape, vec2};
 use egui_kittest::kittest::Queryable;
 
 use super::{Fixture, Window, click, git, has, merged, press, wait, window};
 use crate::sections::short_date;
-use crate::tokens::SPACE_6;
+use crate::tokens::{ALERT, MODIFIED, SPACE_4, SPACE_6};
 
 #[test]
 fn spec_0014_ca_03_only_the_pill_of_a_tag_has_the_icon() {
@@ -178,4 +178,131 @@ fn spec_0018_ca_03_a_long_branch_stays_inside_the_box() {
     assert!(named.right() < mark.left() && mark.right() < gap.left(), "{named} {mark} {gap}");
     assert!(hash.right() < subject.left() && subject.right() < gap.left(), "{hash} {subject} {gap}");
     assert!(gap.right() < compare.left() && compare.right() <= 960.0 - SPACE_6);
+}
+
+/// A merge with a file for the editor and one that a side deleted, both under `folder`.
+fn undecided(fixture: &Fixture, folder: &str, branch: &str) {
+    let root = fixture.repository("loja");
+    let (edited, deleted) = (root.join(folder).join("carrinho.ts"), root.join(folder).join("cupom.ts"));
+    std::fs::create_dir_all(root.join(folder)).unwrap();
+    let commit = |text: &str| {
+        std::fs::write(&edited, text).unwrap();
+        git(&root, &["add", "-A"]);
+        git(&root, &["commit", "-qm", text]);
+    };
+    std::fs::write(&deleted, "base").unwrap();
+    commit("base");
+    git(&root, &["checkout", "-qb", branch]);
+    std::fs::write(&deleted, "deles").unwrap();
+    commit("deles");
+    git(&root, &["checkout", "-q", "main"]);
+    std::fs::remove_file(&deleted).unwrap();
+    commit("nosso");
+    git(&root, &["merge", branch]);
+}
+
+#[test]
+fn spec_0023_ca_02_a_long_path_keeps_the_name_and_stays_inside_the_box() {
+    let fixture = Fixture::new();
+    undecided(&fixture, &["pasta"; 20].join("/"), &format!("feature/{}", "n".repeat(100)));
+    let mut window = window();
+    // The smallest window.
+    window.set_size(vec2(960.0, 600.0));
+    wait(&mut window, |w| has(w, "Resolver no editor"));
+    let [head, ours, theirs, path, resolve] =
+        ["Resolver no editor", "Nosso: main", "Deles: feature", "pasta/carrinho.ts", "Resolver"].map(
+            |label| {
+                let all = window.query_all_by_label_contains(label).map(|n| n.rect());
+                all.reduce(|a, b| if label == "Resolver" { b } else { a }).unwrap()
+            },
+        );
+    let take = window.get_all_by_label("Aceitar nosso").next().unwrap().rect();
+    let deles = window.get_all_by_label("Aceitar deles").next().unwrap().rect();
+    assert!(head.right() < ours.left() && ours.right() < theirs.left(), "{head} {ours} {theirs}");
+    assert!(theirs.right() < resolve.left() && path.right() < ours.left(), "{theirs} {resolve} {path}");
+    assert!(head.bottom() < path.top() && (head.left() - path.left()).abs() < 1.0);
+    assert!(resolve.right() < take.left() && deles.right() <= 960.0 - SPACE_6 - SPACE_4);
+}
+
+#[test]
+fn spec_0023_ca_03_a_side_is_in_one_column_and_asks_about_itself() {
+    let fixture = Fixture::new();
+    undecided(&fixture, "src", "feature");
+    let mut window = window();
+    wait(&mut window, |w| has(w, "Escolher um lado"));
+    for (label, question) in
+        [("Aceitar nosso", "Excluir o arquivo?"), ("Aceitar deles", "Aceitar tudo de feature?")]
+    {
+        let places: Vec<_> = window.get_all_by_label(label).map(|n| n.rect()).collect();
+        assert!(places.len() == 2 && places[0].x_range() == places[1].x_range(), "{places:?}");
+        // The last one is the file that only a side has.
+        window.get_all_by_label(label).last().unwrap().click();
+        window.run_steps(3);
+        assert!(has(&window, question) && has(&window, "src/cupom.ts"));
+        click(&mut window, "Voltar");
+    }
+}
+
+#[test]
+fn spec_0023_ca_05_the_reason_takes_the_place_of_the_button() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("loja");
+    let commit = |version: &str| {
+        std::fs::write(root.join("logo.png"), format!("\0{version}")).unwrap();
+        std::fs::write(root.join("latin1.txt"), [version.as_bytes(), b"\xe7\n"].concat()).unwrap();
+        std::fs::write(root.join("texto.txt"), version).unwrap();
+        git(&root, &["add", "-A"]);
+        git(&root, &["commit", "-qm", version]);
+        git(&root, &["rev-parse", "HEAD:texto.txt"]).trim().to_owned()
+    };
+    let base = commit("base");
+    git(&root, &["checkout", "-qb", "feature"]);
+    let theirs = commit("deles");
+    git(&root, &["checkout", "-q", "main"]);
+    let ours = commit("nosso");
+    git(&root, &["merge", "feature"]);
+    // Straight into the index: Windows may not allow links.
+    let link: String = (1..)
+        .zip([base, ours, theirs])
+        .map(|(stage, hash)| format!("120000 {hash} {stage}\tatual\n"))
+        .collect();
+    let stages = fixture.dir.path().join("stages");
+    std::fs::write(&stages, link).unwrap();
+    let mut update = std::process::Command::new("git");
+    update.args(["update-index", "--index-info"]).current_dir(&root);
+    assert!(update.stdin(std::fs::File::open(stages).unwrap()).status().unwrap().success());
+
+    let mut window = window();
+    // The smallest window.
+    window.set_size(vec2(960.0, 600.0));
+    wait(&mut window, |w| has(w, "Resolver no editor"));
+    let button = window.get_by_label("Resolver").rect();
+    for reason in ["link simbólico", "não é UTF-8", "binário"] {
+        let place = window.get_by_label(reason).rect();
+        assert!(place.left() >= button.left() - SPACE_4, "{reason}: {place} {button}");
+        assert!((place.right() - button.right()).abs() < 1.0, "{reason}: {place} {button}");
+        assert!(place.height() < 2.0 * SPACE_4, "{reason} takes more than one line");
+    }
+    window.get_by_label("não é UTF-8").hover();
+    wait(&mut window, |w| has(w, "--as-is"));
+}
+
+#[test]
+fn spec_0023_ca_06_a_deleted_side_does_not_look_like_a_modified_one() {
+    let fixture = Fixture::new();
+    undecided(&fixture, "src", "feature");
+    let mut window = window();
+    wait(&mut window, |w| has(w, "Escolher um lado"));
+    for (word, color, count) in [("modificado", MODIFIED, 3), ("excluído", ALERT, 1)] {
+        let shapes = window.output().shapes.iter();
+        let colors: Vec<_> = shapes
+            .filter_map(|s| match &s.shape {
+                Shape::Text(text) if text.galley.text() == word => {
+                    Some(text.galley.job.sections[0].format.color)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(colors, vec![color; count], "{word}");
+    }
 }

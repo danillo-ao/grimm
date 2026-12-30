@@ -192,6 +192,11 @@ impl<'a> Button<'a> {
         Self { icon: Some(icon), label, ..Self::default() }
     }
 
+    /// A fuller name for screen readers than the text it shows.
+    pub fn named(self, label: &'a str) -> Self {
+        Self { label, ..self }
+    }
+
     pub fn look(self, look: Look) -> Self {
         Self { look, ..self }
     }

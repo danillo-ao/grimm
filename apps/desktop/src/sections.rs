@@ -2,17 +2,22 @@
 
 mod branches;
 
+use std::path::Path;
+
 use chrono::{Datelike, Local, TimeZone};
 use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{
-    Align, Color32, FontId, Image, Label, Layout, Pos2, Rect, Response, ScrollArea, Sense, Stroke,
-    StrokeKind, Ui, UiBuilder, Vec2, pos2, vec2,
+    Align, Color32, CornerRadius, FontId, Image, Label, Layout, Pos2, Rect, Response, ScrollArea, Sense,
+    Stroke, StrokeKind, Ui, UiBuilder, Vec2, pos2, vec2,
 };
-use grimm_core::contexts::merge::domain::{ConflictedFile, MergeSession, Side, SideCommit, SideState};
+use grimm_core::contexts::merge::domain::{
+    ConflictedFile, MergeSession, Obstacle, Side, SideCommit, SideState,
+};
 use grimm_core::contexts::repository::application::Overview;
 use grimm_core::contexts::repository::domain::{ChangeKind, Commit, Distance, Stash, StashAction, Tag};
 
 use crate::inspector::Target;
+use crate::projects::short_path;
 use crate::tokens::*;
 pub use branches::show as branches;
 
@@ -440,6 +445,17 @@ fn widths(columns: &Columns, width: f32) -> Vec<f32> {
     }
 }
 
+/// The place of each column in a row, with room between one and the next.
+fn cells(rect: Rect, widths: &[f32]) -> Vec<Rect> {
+    let mut left = rect.left();
+    let place = |width: &f32| {
+        let cell = Rect::from_x_y_ranges(left..=left + width - SPACE_4, rect.y_range());
+        left += width;
+        cell
+    };
+    widths.iter().map(place).collect()
+}
+
 /// A fixed header over rows that are only built while visible. `row` receives the place of each cell.
 pub fn table(
     ui: &mut Ui,
@@ -449,16 +465,7 @@ pub fn table(
     count: usize,
     mut row: impl FnMut(&mut Ui, usize, &[Rect]),
 ) {
-    let cells = |rect: Rect| {
-        let mut left = rect.left();
-        let split = |width| {
-            let cell = Rect::from_min_size(pos2(left, rect.top()), vec2(width, height));
-            left = cell.right();
-            // Room between one cell and the next.
-            cell.with_max_x(cell.right() - SPACE_4)
-        };
-        widths(columns, rect.width()).into_iter().map(split).collect::<Vec<_>>()
-    };
+    let cells = |rect: Rect| cells(rect, &widths(columns, rect.width()));
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         let (head, _) =
@@ -710,48 +717,145 @@ pub enum Choice<'a> {
     Take(&'a ConflictedFile, Side),
 }
 
+/// A line of the conflicts: the title of a group or one of its files.
+#[derive(Debug, PartialEq)]
+enum Entry<'a> {
+    Group(&'static str, usize),
+    File(&'a ConflictedFile),
+}
+
+/// The files by what they ask for, in the order of Git.
+fn by_decision(files: &[ConflictedFile]) -> Vec<Entry<'_>> {
+    let (editor, sides): (Vec<_>, Vec<_>) = files.iter().partition(|file| file.obstacle.is_none());
+    [("Resolver no editor", editor), ("Escolher um lado", sides)]
+        .into_iter()
+        .filter(|(_, files)| !files.is_empty())
+        .flat_map(|(title, files)| {
+            std::iter::once(Entry::Group(title, files.len())).chain(files.into_iter().map(Entry::File))
+        })
+        .collect()
+}
+
+/// The folder steps back. Without room the start goes away, never the name of the file.
+fn file_path(ui: &mut Ui, rect: Rect, path: &str) {
+    let fits = |path: &str| {
+        let galley = ui.painter().layout_no_wrap(path.into(), code_font(), TEXT);
+        galley.size().x <= rect.width()
+    };
+    let shown = short_path(Path::new(path), fits);
+    let (folder, name) = shown.split_at(shown.rfind('/').map_or(0, |at| at + 1));
+    let mut job = Cell::code(folder, TEXT_SOFT).0;
+    job.append(name, 0.0, TextFormat::simple(code_font(), TEXT));
+    let response = copyable(ui, rect, job);
+    if shown != path {
+        response.on_hover_text(path);
+    }
+}
+
+/// Why there is no Resolver, in the place of the button, and what can be done about it.
+fn reason(obstacle: Obstacle) -> Option<(&'static str, &'static str)> {
+    match obstacle {
+        // The column of the side already says so.
+        Obstacle::MissingSide => None,
+        Obstacle::Symlink => {
+            Some(("link simbólico", "Um link aponta para um caminho só: não há linhas para juntar."))
+        }
+        Obstacle::Submodule => {
+            Some(("submódulo", "Um submódulo aponta para um commit só: não há linhas para juntar."))
+        }
+        Obstacle::Binary => Some(("binário", "Um arquivo binário não tem linhas para juntar.")),
+        Obstacle::NotUtf8 => Some((
+            "não é UTF-8",
+            "O editor só abre texto em UTF-8. Para juntar os lados, edite o arquivo em outro programa, sem \
+             mudar a codificação, e rode grimm resolve <arquivo> --as-is.",
+        )),
+    }
+}
+
+/// What a side did to the file. Amber where accepting that side deletes it.
+fn side_state(ui: &mut Ui, rect: Rect, state: SideState) {
+    let (word, color) = match state {
+        SideState::Modified => ("modificado", MODIFIED),
+        SideState::Added => ("adicionado", ADDED),
+        SideState::Deleted => ("excluído", ALERT),
+        SideState::Absent => ("ausente", ALERT),
+    };
+    copyable(ui, rect, Cell::piece(word, ui_font(TEXT_MD, Weight::Medium), color).0);
+}
+
 pub fn conflicts<'a>(ui: &mut Ui, session: &'a MergeSession, busy: bool) -> Option<Choice<'a>> {
     if session.files.is_empty() {
         blank(ui, Section::Conflicts.empty());
         return None;
     }
-    let state = |state: SideState| match state {
-        SideState::Modified => "modificado",
-        SideState::Added => "adicionado",
-        SideState::Deleted => "excluído",
-        SideState::Absent => "ausente",
-    };
-    let mut choice = None;
+    let heads = [format!("Nosso: {}", session.ours_label), format!("Deles: {}", session.theirs_label)];
+    let hints = [&session.ours_label, &session.theirs_label].map(|side| format!("Aceitar tudo de {side}"));
+    let entries = by_decision(&session.files);
     // One main action on the page: the next file to resolve.
-    let next = session.files.iter().position(|file| file.editable);
+    let next = entries.iter().position(|entry| matches!(entry, Entry::File(file) if file.obstacle.is_none()));
+    let mut choice = None;
     page(ui, |ui| {
         let columns = [
-            ("Arquivo", Share(0.56, ANY)),
-            (session.ours_label.as_str(), Share(0.22, ANY)),
-            (session.theirs_label.as_str(), Share(0.22, ANY)),
-            ("", Fixed(360.0)),
+            ("Arquivo", Share(0.5, ANY)),
+            ("Nosso", Share(0.25, 240.0)),
+            ("Deles", Share(0.25, 240.0)),
+            ("Resolver", Fixed(96.0)),
+            ("Aceitar", Fixed(144.0)),
         ];
-        table(ui, "Conflitos", &columns, 44.0, session.files.len(), |ui, index, rects| {
-            let file = &session.files[index];
-            copyable(ui, rects[0], Cell::code(&file.path, TEXT).0);
-            copyable(ui, rects[1], Cell::text(state(file.ours), TEXT_SOFT).0);
-            copyable(ui, rects[2], Cell::text(state(file.theirs), TEXT_SOFT).0);
-            buttons(ui, rects[3], |ui| {
-                ui.add_enabled_ui(!busy, |ui| {
+        let widths = widths(&columns, ui.available_width() - 2.0 * SPACE_4);
+        boxed(ui, "Conflitos", 44.0, entries.len(), |ui, index, rect| {
+            let places = cells(rect.shrink2(vec2(SPACE_4, 0.0)), &widths);
+            let file = match entries[index] {
+                Entry::File(file) => file,
+                Entry::Group(title, count) => {
+                    let top = if index == 0 { RADIUS } else { 0 };
+                    let corners = CornerRadius { nw: top, ne: top, sw: 0, se: 0 };
+                    ui.painter().rect_filled(rect, corners, BG_SIDE);
+                    let soft = |value: &str| text(value, TEXT_SM, Weight::Medium, TEXT_SOFT);
+                    cell(ui, places[0], |ui| {
+                        ui.label(text(title, TEXT_MD, Weight::Semibold, TEXT));
+                        ui.label(soft(&count.to_string()));
+                    });
+                    for (head, place) in heads.iter().zip(&places[1..]) {
+                        cell(ui, *place, |ui| crate::ui::line(ui, soft(head)));
+                    }
+                    buttons(ui, places[4], |ui| {
+                        ui.label(soft("Aceitar"));
+                    });
+                    return;
+                }
+            };
+            file_path(ui, places[0], &file.path);
+            side_state(ui, places[1], file.ours);
+            side_state(ui, places[2], file.theirs);
+            buttons(ui, places[3], |ui| match file.obstacle {
+                None => {
                     let look = if Some(index) == next { Look::Primary } else { Look::Plain };
-                    if file.editable && ui.add(Button::text("Resolver").look(look)).clicked() {
+                    let resolve = ui.add_enabled(!busy, Button::text("Resolver").look(look));
+                    if resolve.clicked() {
                         choice = Some(Choice::Merge(file));
                     }
+                }
+                Some(obstacle) => {
+                    if let Some((reason, detail)) = reason(obstacle) {
+                        ui.label(text(reason, TEXT_SM, Weight::Regular, TEXT_SOFT)).on_hover_text(detail);
+                    }
+                }
+            });
+            buttons(ui, places[4], |ui| {
+                ui.add_enabled_ui(!busy, |ui| {
                     group(ui, |ui| {
-                        let theirs = ui.add(Button::text("Aceitar deles").look(Look::Joined));
-                        if theirs.clicked() {
-                            choice = Some(Choice::Take(file, Side::Theirs));
-                        }
-                        let ours = ui.add(Button::text("Aceitar nosso").look(Look::Joined));
-                        if ours.clicked() {
-                            choice = Some(Choice::Take(file, Side::Ours));
-                        }
-                        [theirs.rect, ours.rect]
+                        let sides = [
+                            ("Deles", "Aceitar deles", &hints[1], Side::Theirs),
+                            ("Nosso", "Aceitar nosso", &hints[0], Side::Ours),
+                        ];
+                        sides.map(|(name, label, hint, side)| {
+                            let button = ui.add(Button::text(name).named(label).look(Look::Joined));
+                            if button.clicked() {
+                                choice = Some(Choice::Take(file, side));
+                            }
+                            button.on_hover_text(hint).rect
+                        })
                     });
                 });
             });
@@ -804,6 +908,25 @@ mod tests {
         assert_eq!((same, same), (color(Section::Branches, 0), color(Section::Tags, 0)));
         assert_eq!(same, HASH[0xc]);
         assert_ne!(same, color(Section::Commits, 1));
+    }
+
+    #[test]
+    fn spec_0023_ca_01_files_are_grouped_by_what_they_ask_for() {
+        let file = |path: &str, editable: bool| ConflictedFile {
+            path: path.into(),
+            ours: SideState::Modified,
+            theirs: SideState::Modified,
+            obstacle: (!editable).then_some(Obstacle::Binary),
+        };
+        let files = [file("a", false), file("b", true), file("c", false), file("d", true)];
+        let [a, b, c, d] = files.each_ref().map(Entry::File);
+        let (editor, sides) = (
+            |count| Entry::Group("Resolver no editor", count),
+            |count| Entry::Group("Escolher um lado", count),
+        );
+        assert_eq!(by_decision(&files), [editor(2), b, d, sides(2), a, c]);
+        assert_eq!(by_decision(&files[..1]), [sides(1), Entry::File(&files[0])]);
+        assert_eq!(by_decision(&files[1..2]), [editor(1), Entry::File(&files[1])]);
     }
 
     #[test]

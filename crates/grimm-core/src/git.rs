@@ -30,8 +30,12 @@ impl Git<'_> {
     }
 
     pub fn with_input(&self, args: &[&str], input: &[u8]) -> Result<String> {
-        let out = self.checked(args, Some(input))?;
+        let out = self.bytes_with_input(args, input)?;
         Ok(String::from_utf8_lossy(&out).trim_end().to_owned())
+    }
+
+    pub fn bytes_with_input(&self, args: &[&str], input: &[u8]) -> Result<Vec<u8>> {
+        self.checked(args, Some(input))
     }
 
     pub fn succeeds(&self, args: &[&str]) -> Result<bool> {
@@ -77,10 +81,33 @@ impl Git<'_> {
             std::io::ErrorKind::NotFound => Error::GitMissing,
             _ => Error::Io(e),
         })?;
-        if let Some(input) = input {
-            // The only command fed this way is `hash-object`, which reads all input before printing.
-            child.stdin.take().expect("stdin is piped").write_all(input)?;
-        }
-        Ok(child.wait_with_output()?)
+        let pipe = child.stdin.take();
+        std::thread::scope(|scope| {
+            // On its own thread: `cat-file --batch` prints while it reads, and both pipes could fill up.
+            let writer = input.zip(pipe).map(|(input, mut pipe)| scope.spawn(move || pipe.write_all(input)));
+            let output = child.wait_with_output()?;
+            if let Some(writer) = writer {
+                writer.join().expect("writing does not panic")?;
+            }
+            Ok(output)
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_command_that_prints_while_it_reads_does_not_hang() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let git = Git { root: dir.path() };
+        git.bytes(&["init", "-q"]).unwrap();
+        let hash = git.with_input(&["hash-object", "-w", "--stdin"], &[b'a'; 100]).unwrap();
+        // More than a pipe holds, on both ways.
+        let count = 20_000;
+        let asked = format!("{hash}\n").repeat(count);
+        let answer = git.bytes_with_input(&["cat-file", "--batch"], asked.as_bytes()).unwrap();
+        assert_eq!(answer.len(), count * (hash.len() + " blob 100\n".len() + 101));
     }
 }

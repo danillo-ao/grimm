@@ -43,6 +43,9 @@ Tela de trabalho, não página de marketing: densa, escura, familiar para quem u
 - **Tags** seguem o GitHub: uma caixa com duas linhas de texto por tag, o nome e a mensagem em cima, o commit e a data embaixo. São poucos dados curtos, e em colunas eles ficavam longe um do outro.
 - **Branches** usam a mesma caixa, com o hash e o assunto sob o nome, e colunas só para o que se compara entre linhas. As visões ficam em cima, com a contagem de cada uma; a escolhida tem contorno, além do fundo.
 - **Atrás e à frente** saem de um eixo, na mesma escala, como no GitHub: o cabeçalho diz cada lado e o número fica sempre escrito. À frente usa o verde-água de branches, porque é o que ela tem de próprio; atrás é neutro.
+- **Conflitos** usam a caixa com um grupo por decisão: resolver no editor ou escolher um lado. O título do grupo é o cabeçalho das colunas, e a ação que se repete, "Aceitar", é escrita nele uma vez: na linha ficam só "Nosso" e "Deles". Sem Resolver, o lugar do botão diz o motivo em `TEXT_SOFT`: é informação, não alerta.
+- **O estado de cada lado** em Conflitos é só a palavra na cor do estado, sem fundo, porque é o que se compara antes de aceitar. "Excluído" e "ausente" são âmbar, e não o cinza de exclusão: ali, aceitar o lado apaga o arquivo.
+- Em um caminho, a pasta é `TEXT_SOFT` e o arquivo é `TEXT`. Sem espaço, some o começo.
 - Ações da mesma linha com texto formam um grupo só, com um contorno. Vários botões soltos repetidos por linha pesam mais que o conteúdo.
 - A linha sob o ponteiro clareia, sem transição: só liga o começo ao fim.
 

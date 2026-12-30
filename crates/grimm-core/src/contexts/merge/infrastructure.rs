@@ -1,12 +1,12 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 use super::application::{MergeRepository, OpenDocument};
 use super::domain::{
-    ConflictedFile, MergeDocument, MergeSession, OperationKind, Side, SideCommit, SideCommits, SideState,
-    Whitespace, has_conflict_markers,
+    ConflictedFile, MergeDocument, MergeSession, Obstacle, OperationKind, Side, SideCommit, SideCommits,
+    SideState, Whitespace, has_conflict_markers,
 };
 use crate::git::{Git, fields};
 use crate::{Error, Result};
@@ -36,12 +36,25 @@ struct Stages {
 }
 
 impl Stages {
+    fn blobs(&self) -> impl Iterator<Item = &Blob> {
+        [&self.base, &self.ours, &self.theirs].into_iter().flatten()
+    }
+
     /// Both sides, when each one is a regular file.
     fn texts(&self) -> Option<(&Blob, &Blob)> {
         self.ours
             .as_ref()
             .zip(self.theirs.as_ref())
             .filter(|(o, t)| o.is_regular_file() && t.is_regular_file())
+    }
+
+    /// What the kind of each side already rules out, before any content is read.
+    fn obstacle(&self) -> Option<Obstacle> {
+        let (Some(ours), Some(theirs)) = (&self.ours, &self.theirs) else {
+            return Some(Obstacle::MissingSide);
+        };
+        let other = [ours, theirs].into_iter().find(|blob| !blob.is_regular_file())?;
+        Some(if other.mode == "160000" { Obstacle::Submodule } else { Obstacle::Symlink })
     }
 
     /// The side that changed the mode wins.
@@ -71,6 +84,35 @@ fn parse_unmerged(output: &str) -> BTreeMap<String, Stages> {
     files
 }
 
+/// What the editor can open: UTF-8 without a null byte.
+fn as_text(bytes: &[u8]) -> std::result::Result<&str, Obstacle> {
+    if bytes.contains(&0) {
+        return Err(Obstacle::Binary);
+    }
+    std::str::from_utf8(bytes).map_err(|_| Obstacle::NotUtf8)
+}
+
+/// The hashes whose content is not text, from `git cat-file --batch`: `<hash> <type> <size>\n<content>\n`.
+fn parse_unreadable(mut output: &[u8]) -> HashMap<String, Obstacle> {
+    let mut unreadable = HashMap::new();
+    while let Some(end) = output.iter().position(|byte| *byte == b'\n') {
+        let header = String::from_utf8_lossy(&output[..end]).into_owned();
+        output = &output[end + 1..];
+        // A missing object has no size and no content. Opening the file says what Git thinks of it.
+        let mut header = header.split(' ');
+        let (Some(hash), Some(size)) = (header.next(), header.nth(1).and_then(|size| size.parse().ok()))
+        else {
+            continue;
+        };
+        let Some((content, rest)) = output.split_at_checked(size) else { break };
+        if let Err(obstacle) = as_text(content) {
+            unreadable.insert(hash.to_owned(), obstacle);
+        }
+        output = rest.get(1..).unwrap_or_default();
+    }
+    unreadable
+}
+
 impl GitMergeRepository {
     fn git(&self) -> Git<'_> {
         Git { root: &self.root }
@@ -87,10 +129,22 @@ impl GitMergeRepository {
     fn blob_text(&self, blob: Option<&Blob>, path: &str) -> Result<String> {
         let Some(blob) = blob else { return Ok(String::new()) };
         let bytes = self.git().bytes(&["cat-file", "blob", &blob.hash])?;
-        if bytes.contains(&0) {
-            return Err(Error::NotMergeable(path.into()));
+        as_text(&bytes).map(str::to_owned).map_err(|_| Error::NotMergeable(path.into()))
+    }
+
+    /// The versions the editor would refuse, by hash, among files that are regular on both sides. Read in
+    /// one go: a merge can stop at hundreds of files.
+    fn unreadable<'a>(&self, files: impl Iterator<Item = &'a Stages>) -> Result<HashMap<String, Obstacle>> {
+        let hashes: String = files
+            .filter(|s| s.obstacle().is_none())
+            .flat_map(Stages::blobs)
+            .map(|b| format!("{}\n", b.hash))
+            .collect();
+        if hashes.is_empty() {
+            return Ok(HashMap::new());
         }
-        String::from_utf8(bytes).map_err(|_| Error::NotMergeable(path.into()))
+        let output = self.git().bytes_with_input(&["cat-file", "--batch", "--buffer"], hashes.as_bytes())?;
+        Ok(parse_unreadable(&output))
     }
 
     fn on_disk(&self, path: &str) -> Result<Option<Vec<u8>>> {
@@ -169,14 +223,17 @@ impl GitMergeRepository {
 impl MergeRepository for GitMergeRepository {
     fn session(&self) -> Result<MergeSession> {
         let (operation, ours_label, theirs_label) = self.operation()?;
-        let files = self
-            .unmerged()?
+        let unmerged = self.unmerged()?;
+        let unreadable = self.unreadable(unmerged.values())?;
+        let files = unmerged
             .into_iter()
             .map(|(path, stages)| ConflictedFile {
                 path,
                 ours: SideState::from_stages(stages.base.is_some(), stages.ours.is_some()),
                 theirs: SideState::from_stages(stages.base.is_some(), stages.theirs.is_some()),
-                editable: stages.texts().is_some(),
+                obstacle: stages
+                    .obstacle()
+                    .or_else(|| stages.blobs().find_map(|b| unreadable.get(&b.hash).copied())),
             })
             .collect();
         Ok(MergeSession { operation, ours_label, theirs_label, files })

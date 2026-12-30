@@ -32,13 +32,25 @@ impl SideState {
     }
 }
 
+/// What keeps a file from being merged line by line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Obstacle {
+    /// Deleted on a side, or never there.
+    MissingSide,
+    Symlink,
+    Submodule,
+    Binary,
+    /// Text in another encoding.
+    NotUtf8,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConflictedFile {
     pub path: String,
     pub ours: SideState,
     pub theirs: SideState,
-    /// Both sides are regular files. Their content may still turn out to be binary.
-    pub editable: bool,
+    /// Why only a whole side can be taken. `None` when the editor opens the file.
+    pub obstacle: Option<Obstacle>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
