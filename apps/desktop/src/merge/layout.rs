@@ -47,9 +47,10 @@ impl Look {
         }
     }
 
-    /// Once settled, the color of the state is gone: it would read as something left to decide.
-    pub fn outline(self, done: bool) -> Color32 {
-        if done { LINE_STRONG } else { self.edge() }
+    /// The fill and the edge of a band. Once settled they fade, so what is left to decide stands out.
+    pub fn band(self, done: bool) -> [Color32; 2] {
+        let opacity = if done { SETTLED } else { 1.0 };
+        [self.fill(), self.edge()].map(|color| color.gamma_multiply(opacity))
     }
 
     /// Added and deleted text has nothing to compare word by word.

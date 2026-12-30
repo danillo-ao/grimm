@@ -1090,20 +1090,19 @@ fn ribbon(painter: &Painter, rect: Rect, left: [f32; 2], right: [f32; 2], look: 
         (0..=STEPS).map(point).collect()
     };
     let (top, bottom) = (curve(0), curve(1));
-    if !done {
-        let mut mesh = Mesh::default();
-        for (i, (above, below)) in (0u32..).step_by(2).zip(top.iter().zip(&bottom)) {
-            mesh.colored_vertex(*above, look.fill());
-            mesh.colored_vertex(*below, look.fill());
-            if i > 0 {
-                mesh.add_triangle(i - 2, i - 1, i);
-                mesh.add_triangle(i - 1, i, i + 1);
-            }
+    let [fill, edge] = look.band(done);
+    let mut mesh = Mesh::default();
+    for (i, (above, below)) in (0u32..).step_by(2).zip(top.iter().zip(&bottom)) {
+        mesh.colored_vertex(*above, fill);
+        mesh.colored_vertex(*below, fill);
+        if i > 0 {
+            mesh.add_triangle(i - 2, i - 1, i);
+            mesh.add_triangle(i - 1, i, i + 1);
         }
-        painter.add(mesh);
     }
+    painter.add(mesh);
     for curve in [top, bottom] {
-        painter.line(curve, Stroke::new(1.0, look.outline(done)));
+        painter.line(curve, Stroke::new(1.0, edge));
     }
 }
 

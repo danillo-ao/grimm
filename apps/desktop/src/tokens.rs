@@ -35,6 +35,8 @@ pub const ADDED_FILL: Color32 = hex(0x173221); // oklch(29% 0.045 155)
 pub const MODIFIED_FILL: Color32 = hex(0x163045); // oklch(30% 0.05 245)
 pub const DELETED_FILL: Color32 = hex(0x363534); // oklch(33% 0.002 72)
 pub const MODIFIED_WORD: Color32 = hex(0x023c62); // oklch(34.5% 0.085 245)
+/// How much of its color a change keeps in the merge once it is settled.
+pub const SETTLED: f32 = 0.4;
 pub const SELECTION: Color32 = hex(0x423b67); // oklch(38% 0.075 290)
 
 pub const SYNTAX_KEYWORD: Color32 = hex(0x86beee); // oklch(78% 0.09 245)

@@ -25,7 +25,7 @@ use tempfile::TempDir;
 
 use crate::app::App;
 use crate::backend;
-use crate::tokens::ALERT;
+use crate::tokens::{ALERT, ALERT_FILL, SETTLED};
 
 const FILE: &str = "src/pedido.ts";
 
@@ -439,25 +439,37 @@ fn spec_0024_ca_02_the_mark_says_what_was_done_with_each_side() {
 }
 
 #[test]
-fn spec_0024_ca_03_a_settled_conflict_is_no_longer_amber() {
+fn spec_0026_ca_01_ca_02_a_settled_conflict_fades_but_stays_amber() {
     let fixture = Fixture::new();
     fixture.conflicted();
     let mut window = merging();
-    let amber = |window: &Window| {
-        let shapes = window.output().shapes.iter();
-        let amber = |shape: &&ClippedShape| match &shape.shape {
-            Shape::LineSegment { stroke, .. } => stroke.color == ALERT,
-            Shape::Path(path) => path.stroke.color == ColorMode::Solid(ALERT),
-            _ => false,
+    // How many fills and edges have the colors of a conflict, in the panes and in the ribbons.
+    let amber = |window: &Window, opacity: f32| {
+        let [fill, edge] = [ALERT_FILL, ALERT].map(|color| color.gamma_multiply(opacity));
+        let count = |is: &dyn Fn(&Shape) -> bool| {
+            window.output().shapes.iter().filter(|ClippedShape { shape, .. }| is(shape)).count()
         };
-        shapes.filter(amber).count()
+        let fills = count(&|shape| match shape {
+            Shape::Rect(rect) => rect.fill == fill,
+            Shape::Mesh(mesh) => mesh.vertices.iter().any(|vertex| vertex.color == fill),
+            _ => false,
+        });
+        let edges = count(&|shape| match shape {
+            Shape::LineSegment { stroke, .. } => stroke.color == edge,
+            Shape::Path(path) => path.stroke.color == ColorMode::Solid(edge),
+            _ => false,
+        });
+        [fills, edges]
     };
-    let before = amber(&window);
+    // Three panes and two ribbons, with two edges each.
+    assert_eq!((amber(&window, 1.0), amber(&window, SETTLED)), ([5, 10], [0, 0]));
     click(&mut window, "Ignorar: conflito 2, de main");
-    let half = amber(&window);
-    assert!(0 < half && half < before, "{before} {half}");
+    assert_eq!((amber(&window, 1.0), amber(&window, SETTLED)), ([3, 6], [2, 4]));
     click(&mut window, "Aceitar: conflito 2, de desconto");
-    assert_eq!(amber(&window), 0);
+    assert_eq!((amber(&window, 1.0), amber(&window, SETTLED)), ([0, 0], [5, 10]));
+    click(&mut window, "Desfazer");
+    click(&mut window, "Desfazer");
+    assert_eq!((amber(&window, 1.0), amber(&window, SETTLED)), ([5, 10], [0, 0]));
 }
 
 /// A project with one commit and `messages.len()` stashes, the last message on top.

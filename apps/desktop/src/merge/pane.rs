@@ -49,7 +49,7 @@ impl Doc<'_> {
 pub struct Band {
     pub lines: Lines,
     pub look: Look,
-    /// Leaves only a neutral outline.
+    /// Fades the color.
     pub done: bool,
 }
 
@@ -907,16 +907,15 @@ impl Pane {
     fn paint_band(&self, painter: &Painter, band: &Band) {
         let Range { start, end } = band.lines;
         let top = self.y(start);
-        let edge = Stroke::new(1.0, band.look.outline(band.done));
+        let [fill, edge] = band.look.band(band.done);
+        let edge = Stroke::new(1.0, edge);
         let x = self.rect.x_range();
         if start == end {
             painter.hline(x, top - 0.5, edge);
             return;
         }
         let bottom = self.y(end - 1) + self.heights[end - 1];
-        if !band.done {
-            painter.rect_filled(Rect::from_x_y_ranges(x, top..=bottom), 0, band.look.fill());
-        }
+        painter.rect_filled(Rect::from_x_y_ranges(x, top..=bottom), 0, fill);
         painter.hline(x, top + 0.5, edge);
         painter.hline(x, bottom - 0.5, edge);
     }
