@@ -1,4 +1,4 @@
-//! What a commit changed, or what tells two branches apart (SPEC-0011).
+//! What a commit changed, what tells two branches apart (SPEC-0011) or what changed in a file (SPEC-0027).
 
 use std::path::Path;
 
@@ -7,7 +7,7 @@ use eframe::egui::{
     WidgetInfo, pos2, vec2,
 };
 use grimm_core::contexts::repository::domain::{
-    ChangeKind, Commit, CommitDetails, Comparison, Diff, FileStat,
+    ChangeKind, Commit, CommitDetails, Comparison, Diff, FileChange, FileStat,
 };
 
 use crate::backend::{self, Reply};
@@ -34,6 +34,8 @@ pub enum Target {
         reference: String,
         base: String,
     },
+    /// The part of a changed file that is in the index, or the one that is not.
+    Change { change: FileChange, staged: bool },
 }
 
 pub struct Inspector {
@@ -90,6 +92,7 @@ impl Inspector {
         let title = match &target {
             Target::Commit(hash) => format!("Commit {hash}"),
             Target::Branch { name, base, .. } => format!("{name} comparada com {base}"),
+            Target::Change { change, .. } => file_name(&change.path).into(),
         };
         let mut read = Task::default();
         let (root, heading) = (root.to_owned(), title.clone());
@@ -98,6 +101,8 @@ impl Inspector {
                 Target::Commit(hash) => backend::commit(&root, &hash).map(of_commit),
                 Target::Branch { name, reference, base } => backend::compare(&root, &base, &reference)
                     .map(|found| of_comparison(heading, &name, &base, found)),
+                Target::Change { change, staged } => backend::change(&root, &change, staged)
+                    .map(|diff| of_change(heading, change, staged, diff)),
             });
         });
         Self { title, read, details: None, reveal: None }
@@ -172,6 +177,30 @@ fn of_comparison(title: String, name: &str, base: &str, found: Comparison) -> De
         lines,
         widest,
     }
+}
+
+fn of_change(title: String, change: FileChange, staged: bool, diff: Diff) -> Details {
+    let body = match change.unstaged {
+        _ if staged => "No índice: entra no próximo commit.",
+        Some(ChangeKind::Untracked) => "Não rastreado: o Git ainda não acompanha este arquivo.",
+        _ => "Na pasta: ainda não está no índice.",
+    };
+    let (files, lines) = read_diff(diff);
+    let widest = widest(&lines);
+    Details {
+        title,
+        facts: vec![change.path],
+        parents: Vec::new(),
+        body: body.into(),
+        lists: Vec::new(),
+        files,
+        lines,
+        widest,
+    }
+}
+
+fn file_name(path: &str) -> &str {
+    path.rsplit_once('/').map_or(path, |(_, name)| name)
 }
 
 fn widest(lines: &[Line]) -> usize {
@@ -263,7 +292,7 @@ fn about(ui: &mut Ui, details: &Details, reveal: &mut Option<usize>) -> Option<T
     let most = ui.available_height() * 0.45;
     ScrollArea::vertical().id_salt("about").max_height(most).auto_shrink([false, true]).show(ui, |ui| {
         for (index, fact) in details.facts.iter().enumerate() {
-            // The first one is the hash.
+            // The first one is the hash or the path.
             let font = if index == 0 { code_font() } else { ui_font(TEXT_MD, Weight::Regular) };
             copyable(ui, RichText::new(fact).font(font).color(TEXT_SOFT));
         }

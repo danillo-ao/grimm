@@ -3,7 +3,7 @@ use std::fs::File;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use super::application::{RemoteFetcher, RepositoryReader, StashWriter};
+use super::application::{IndexWriter, RemoteFetcher, RepositoryReader, StashWriter};
 use super::domain::{
     Activity, Branch, ChangeKind, Commit, CommitDetails, Comparison, Diff, Distance, FileChange, FileStat,
     Head, Remote, Stash, StashAction, Status, Tag, Upstream, hide_credentials,
@@ -54,13 +54,19 @@ impl GitRepository {
         }
     }
 
-    /// `command` is what to compare, as `show` or `diff` take it.
-    fn diff(&self, command: &[&str]) -> Result<Diff> {
-        let read = |options: &[&str]| self.git().text(&[command, options].concat());
+    /// `command` is what to compare, as `show` or `diff` take it. Without `paths`, every file enters.
+    fn diff(&self, command: &[&str], paths: &[&str]) -> Result<Diff> {
+        let read = |options: &[&str]| self.git().difference(&[command, options, &["--"], paths].concat());
         Ok(Diff {
             files: parse_files(&read(&["-z", "-M", "--raw", "--numstat"])?),
             patch: read(&["-M", "--patch", "--no-color", "--no-ext-diff", "--no-textconv"])?,
         })
+    }
+
+    /// Runs `command` on `paths`, which may be more than fit in a command line.
+    fn on_paths(&self, command: &[&str], paths: &[&str]) -> Result<()> {
+        let args = [command, &["--pathspec-from-file=-", "--pathspec-file-nul"]].concat();
+        self.git().bytes_with_input(&args, paths.join("\0").as_bytes()).map(drop)
     }
 
     /// The file whose date is the one of the last fetch.
@@ -230,6 +236,31 @@ impl RepositoryReader for GitRepository {
         Ok(parse_status(&self.git().text(&args)?))
     }
 
+    fn untracked_folders(&self) -> Result<Vec<String>> {
+        let args =
+            ["ls-files", "--others", "--exclude-standard", "--directory", "--no-empty-directory", "-z"];
+        let output = self.git().text(&args)?;
+        let mut folders: Vec<_> =
+            output.split('\0').filter(|path| path.ends_with('/')).map(Into::into).collect();
+        folders.sort();
+        Ok(folders)
+    }
+
+    fn change(&self, change: &FileChange, staged: bool) -> Result<Diff> {
+        let path = change.path.as_str();
+        if !staged && change.unstaged == Some(ChangeKind::Untracked) {
+            // Alone, `-` would be the standard input.
+            let mut diff = self.diff(&["diff", "--no-index"], &["/dev/null", &format!("./{path}")])?;
+            for (kind, stat) in &mut diff.files {
+                *kind = ChangeKind::Untracked;
+                *stat = FileStat { path: path.into(), original_path: None, lines: stat.lines };
+            }
+            return Ok(diff);
+        }
+        let paths: Vec<_> = change.names(staged).collect();
+        self.diff(if staged { &["diff", "--cached"] } else { &["diff"] }, &paths)
+    }
+
     fn branches(&self) -> Result<Vec<Branch>> {
         let format = "--format=%(HEAD)%1f%(refname)%1f%(symref)%1f%(upstream:short)%1f%(upstream:track)\
                       %1f%(objectname:short)%1f%(committerdate:unix)%1f%(subject)";
@@ -352,7 +383,8 @@ impl RepositoryReader for GitRepository {
         Ok(CommitDetails {
             email: email.into(),
             body: body.trim().into(),
-            diff: self.diff(&["show", "--format=", "--root", "--diff-merges=first-parent", &commit.hash])?,
+            diff: self
+                .diff(&["show", "--format=", "--root", "--diff-merges=first-parent", &commit.hash], &[])?,
             commit,
         })
     }
@@ -363,7 +395,7 @@ impl RepositoryReader for GitRepository {
         Ok(Comparison {
             ahead: self.log(&[&limit, &format!("{base}..{branch}")])?,
             behind: self.log(&[&limit, &format!("{branch}..{base}")])?,
-            diff: self.diff(&["diff", &format!("{base}...{branch}")])?,
+            diff: self.diff(&["diff", &format!("{base}...{branch}")], &[])?,
         })
     }
 
@@ -443,6 +475,17 @@ impl StashWriter for GitRepository {
             Err(Error::Git { .. }) if !conflicted && self.has_conflicts()? => Err(Error::StashConflicts),
             result => result.map(drop),
         }
+    }
+}
+
+impl IndexWriter for GitRepository {
+    fn stage(&self, paths: &[&str]) -> Result<()> {
+        self.on_paths(&["add", "--all"], paths)
+    }
+
+    fn unstage(&self, paths: &[&str]) -> Result<()> {
+        // Unlike `restore --staged`, it works before the first commit.
+        self.on_paths(&["reset", "--quiet"], paths)
     }
 }
 

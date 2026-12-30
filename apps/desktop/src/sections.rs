@@ -1,14 +1,15 @@
 //! The listings of the active project.
 
 mod branches;
+mod changes;
 
 use std::path::Path;
 
 use chrono::{Datelike, Local, TimeZone};
 use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{
-    Align, Color32, CornerRadius, FontId, Image, Label, Layout, Pos2, Rect, Response, ScrollArea, Sense,
-    Stroke, StrokeKind, Ui, UiBuilder, Vec2, pos2, vec2,
+    Align, Color32, CornerRadius, FontId, Image, Label, Layout, Pos2, Rect, Response, RichText, Role,
+    ScrollArea, Sense, Stroke, StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo, pos2, vec2,
 };
 use grimm_core::contexts::merge::domain::{
     ConflictedFile, MergeSession, Obstacle, Side, SideCommit, SideState,
@@ -20,8 +21,9 @@ use crate::inspector::Target;
 use crate::projects::short_path;
 use crate::tokens::*;
 pub use branches::show as branches;
+pub use changes::{Picked, show as changes};
 
-use crate::ui::{Button, Icon, Look, group, icon, menu_item, popover, text};
+use crate::ui::{Button, Icon, Look, focus_ring, group, icon, menu_item, popover, text};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Section {
@@ -132,14 +134,10 @@ impl Section {
             | Self::Summary
             | Self::Insights
             | Self::Tree
+            | Self::Changes
             | Self::Tags
             | Self::Profile
             | Self::Settings => &[],
-            Self::Changes => &[
-                ("Arquivo", Share(0.5, ANY)),
-                ("No índice", Share(0.25, 160.0)),
-                ("Na pasta", Share(0.25, 160.0)),
-            ],
             Self::Commits => &COMMIT_COLUMNS,
             Self::Branches => &branches::COLUMNS,
             Self::Remotes => &[("Nome", Share(0.3, 240.0)), ("URL", Share(0.7, ANY))],
@@ -163,11 +161,8 @@ impl Section {
             Self::Changes => (o.status.changes.iter())
                 .map(|c| {
                     let before = c.original_path.as_deref().unwrap_or_default();
-                    let mut path = Cell::code(&c.path, TEXT);
-                    if !before.is_empty() {
-                        path = path.small(&format!("antes {before}"));
-                    }
-                    row(format!("{} {before}", c.path), vec![path, change(c.staged), change(c.unstaged)])
+                    // A file may have a row for each part, so they are built on screen (SPEC-0027).
+                    row(format!("{} {before}", c.path), Vec::new())
                 })
                 .collect(),
             Self::Commits => (o.commits.iter())
@@ -397,11 +392,6 @@ pub fn change_look(kind: ChangeKind) -> (&'static str, Color32) {
     }
 }
 
-fn change(kind: Option<ChangeKind>) -> Cell {
-    let (text, color) = kind.map_or(("", TEXT_SOFT), change_look);
-    Cell::text(text, color)
-}
-
 pub fn date(unix: i64) -> String {
     let date = Local.timestamp_opt(unix, 0).single();
     date.map(|d| d.format("%d/%m/%Y, %H:%M").to_string()).unwrap_or_default()
@@ -601,6 +591,17 @@ pub fn listing(
     });
 }
 
+/// A row that is a button, under what is drawn on it.
+pub fn row_button(ui: &mut Ui, rect: Rect, label: &str) -> bool {
+    let response = ui.interact(rect, ui.scope_id().with("open"), Sense::click());
+    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, label));
+    if ui.rect_contains_pointer(rect) {
+        ui.painter().rect_filled(rect, RADIUS, BG_HOVER);
+    }
+    focus_ring(ui, rect.shrink(1.0), &response);
+    response.clicked()
+}
+
 /// The last cell of a row, filled from the right edge of the page.
 fn buttons(ui: &mut Ui, rect: Rect, content: impl FnOnce(&mut Ui)) {
     let rect = rect.with_max_x(rect.right() + SPACE_4);
@@ -737,19 +738,38 @@ fn by_decision(files: &[ConflictedFile]) -> Vec<Entry<'_>> {
 }
 
 /// The folder steps back. Without room the start goes away, never the name of the file.
-fn file_path(ui: &mut Ui, rect: Rect, path: &str) {
+fn path_text(ui: &Ui, width: f32, path: &str) -> LayoutJob {
     let fits = |path: &str| {
         let galley = ui.painter().layout_no_wrap(path.into(), code_font(), TEXT);
-        galley.size().x <= rect.width()
+        galley.size().x <= width
     };
     let shown = short_path(Path::new(path), fits);
-    let (folder, name) = shown.split_at(shown.rfind('/').map_or(0, |at| at + 1));
+    // A folder ends in a bar of its own.
+    let name = shown.trim_end_matches('/').rfind('/').map_or(0, |at| at + 1);
+    let (folder, name) = shown.split_at(name);
     let mut job = Cell::code(folder, TEXT_SOFT).0;
     job.append(name, 0.0, TextFormat::simple(code_font(), TEXT));
+    job
+}
+
+fn file_path(ui: &mut Ui, rect: Rect, path: &str) {
+    let job = path_text(ui, rect.width(), path);
+    let cut = job.text != path;
     let response = copyable(ui, rect, job);
-    if shown != path {
+    if cut {
         response.on_hover_text(path);
     }
+}
+
+/// The title of a group inside a box, over the whole row.
+fn group_head(ui: &mut Ui, rect: Rect, place: Rect, first: bool, title: RichText, count: usize) {
+    let top = if first { RADIUS } else { 0 };
+    let corners = CornerRadius { nw: top, ne: top, sw: 0, se: 0 };
+    ui.painter().rect_filled(rect, corners, BG_SIDE);
+    cell(ui, place, |ui| {
+        ui.label(title);
+        ui.label(text(count.to_string(), TEXT_SM, Weight::Medium, TEXT_SOFT));
+    });
 }
 
 /// Why there is no Resolver, in the place of the button, and what can be done about it.
@@ -808,14 +828,9 @@ pub fn conflicts<'a>(ui: &mut Ui, session: &'a MergeSession, busy: bool) -> Opti
             let file = match entries[index] {
                 Entry::File(file) => file,
                 Entry::Group(title, count) => {
-                    let top = if index == 0 { RADIUS } else { 0 };
-                    let corners = CornerRadius { nw: top, ne: top, sw: 0, se: 0 };
-                    ui.painter().rect_filled(rect, corners, BG_SIDE);
+                    let title = text(title, TEXT_MD, Weight::Semibold, TEXT);
+                    group_head(ui, rect, places[0], index == 0, title, count);
                     let soft = |value: &str| text(value, TEXT_SM, Weight::Medium, TEXT_SOFT);
-                    cell(ui, places[0], |ui| {
-                        ui.label(text(title, TEXT_MD, Weight::Semibold, TEXT));
-                        ui.label(soft(&count.to_string()));
-                    });
                     for (head, place) in heads.iter().zip(&places[1..]) {
                         cell(ui, *place, |ui| crate::ui::line(ui, soft(head)));
                     }
@@ -875,6 +890,7 @@ mod tests {
         let text = String::from;
         let overview = Overview {
             status: Status { head: Head::Branch(text("main")), changes: Vec::new() },
+            untracked_folders: Vec::new(),
             branches: vec![Branch {
                 name: text("main"),
                 is_current: true,
@@ -933,7 +949,7 @@ mod tests {
     fn spec_0014_ca_01_columns_fill_the_page_and_respect_their_limits() {
         // A narrow page, a common one and a wide one.
         for page in [670.0, 1072.0, 1800.0] {
-            // Tags have no columns (SPEC-0017).
+            // Tags and changes have no columns (SPEC-0017 and SPEC-0027).
             for section in LISTINGS.into_iter().filter(|s| !s.columns().is_empty()) {
                 let mut columns = section.columns().to_vec();
                 columns.push(("", Fixed(ICON_ACTION)));

@@ -1,11 +1,17 @@
+use std::collections::HashSet;
+
 use super::domain::{
-    Activity, Branch, Commit, CommitDetails, Comparison, GraphRow, Insights, Remote, Stash, StashAction,
-    Status, Summary, Tag, graph,
+    Activity, Branch, Commit, CommitDetails, Comparison, Diff, FileChange, GraphRow, Insights, Remote, Stash,
+    StashAction, Status, Summary, Tag, graph,
 };
 use crate::{Error, Result};
 
 pub trait RepositoryReader {
     fn status(&self) -> Result<Status>;
+    /// The outermost folders where nothing is tracked, sorted and ending in `/`.
+    fn untracked_folders(&self) -> Result<Vec<String>>;
+    /// What changed in a file: from the HEAD to the index when `staged`, and from there to the folder when not.
+    fn change(&self, change: &FileChange, staged: bool) -> Result<Diff>;
     fn branches(&self) -> Result<Vec<Branch>>;
     fn commits(&self, limit: u32) -> Result<Vec<Commit>>;
     fn tags(&self) -> Result<Vec<Tag>>;
@@ -37,6 +43,13 @@ pub trait StashWriter {
     fn run_stash(&self, name: &str, action: &StashAction) -> Result<()>;
 }
 
+pub trait IndexWriter {
+    /// Makes the index have what the folder has in `paths`, deletions included.
+    fn stage(&self, paths: &[&str]) -> Result<()>;
+    /// Makes the index have what the HEAD has in `paths`. The folder stays as it is.
+    fn unstage(&self, paths: &[&str]) -> Result<()>;
+}
+
 pub trait RemoteFetcher {
     /// Updates what is known of every remote, and nothing else. When it fails, the last fetch is still the
     /// one before.
@@ -45,6 +58,7 @@ pub trait RemoteFetcher {
 
 pub struct Overview {
     pub status: Status,
+    pub untracked_folders: Vec<String>,
     pub branches: Vec<Branch>,
     pub commits: Vec<Commit>,
     pub tags: Vec<Tag>,
@@ -58,6 +72,7 @@ pub struct Overview {
 pub fn overview(repository: &impl RepositoryReader, commit_limit: u32) -> Result<Overview> {
     Ok(Overview {
         status: repository.status()?,
+        untracked_folders: repository.untracked_folders()?,
         branches: repository.branches()?,
         commits: repository.commits(commit_limit)?,
         tags: repository.tags()?,
@@ -89,6 +104,22 @@ pub fn fetch(repository: &(impl RepositoryReader + RemoteFetcher)) -> Result<()>
         return Err(Error::NoRemotes);
     }
     repository.fetch()
+}
+
+/// Takes `changes` out of the index, when `staged`, or puts them in it. A file that is no longer as it was
+/// seen stays as it is (SPEC-0028).
+pub fn move_changes(
+    repository: &(impl RepositoryReader + IndexWriter),
+    changes: &[FileChange],
+    staged: bool,
+) -> Result<()> {
+    let now: HashSet<_> = repository.status()?.changes.into_iter().collect();
+    let same = changes.iter().filter(|change| change.can_move(staged) && now.contains(change));
+    let paths: Vec<_> = same.flat_map(|change| change.names(staged)).collect();
+    if paths.is_empty() {
+        return Ok(());
+    }
+    if staged { repository.unstage(&paths) } else { repository.stage(&paths) }
 }
 
 pub fn save_stash(repository: &(impl RepositoryReader + StashWriter), message: &str) -> Result<()> {

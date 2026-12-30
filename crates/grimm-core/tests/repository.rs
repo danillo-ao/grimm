@@ -5,9 +5,11 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use grimm_core::Error;
 use grimm_core::contexts::repository::application::{
-    RepositoryReader, act_on_stash, fetch, insights, overview, save_stash, summary, tree,
+    RepositoryReader, act_on_stash, fetch, insights, move_changes, overview, save_stash, summary, tree,
 };
-use grimm_core::contexts::repository::domain::{ChangeKind, Commit, Distance, Head, StashAction};
+use grimm_core::contexts::repository::domain::{
+    ChangeKind, Commit, Diff, Distance, FileStat, Head, StashAction,
+};
 use grimm_core::contexts::repository::infrastructure::GitRepository;
 use support::Repo;
 
@@ -36,6 +38,154 @@ fn spec_0002_ca_01_changes_split_index_and_folder_and_keep_names() {
     assert_eq!(renamed.original_path.as_deref(), Some("antigo nome.txt"));
     assert_eq!(find("dir/novo.txt").unstaged, Some(ChangeKind::Untracked));
     assert_eq!(changes.len(), 3);
+}
+
+/// Reads one part of a file that changed.
+fn part(repo: &Repo, path: &str, staged: bool) -> Diff {
+    let changes = reader(repo).status().unwrap().changes;
+    let change = changes.iter().find(|c| c.path == path).unwrap();
+    reader(repo).change(change, staged).unwrap()
+}
+
+#[test]
+fn spec_0027_ca_02_only_a_folder_with_nothing_tracked_is_new() {
+    let repo = Repo::new();
+    assert!(reader(&repo).untracked_folders().unwrap().is_empty());
+    repo.write(".gitignore", "*.log\n");
+    repo.write("src/a", "1");
+    repo.commit("base");
+    repo.write("src/b", "2");
+    repo.write("src/ação nova/c", "3");
+    repo.write("gerado/fundo/d", "4");
+    repo.write("gerado/e", "5");
+    repo.write("ignorada/f.log", "6");
+    assert_eq!(reader(&repo).untracked_folders().unwrap(), ["gerado/", "src/ação nova/"]);
+}
+
+#[test]
+fn spec_0027_ca_04_each_part_of_a_file_has_its_own_diff() {
+    let repo = Repo::new();
+    // Before the first commit there is no HEAD to compare with.
+    for before in ["", "um\n"] {
+        repo.write("a", "dois\n");
+        repo.git(&["add", "a"]);
+        repo.write("a", "três\n");
+        repo.write("outro", format!("{before}x"));
+        let (staged, unstaged) = (part(&repo, "a", true), part(&repo, "a", false));
+        assert_eq!((staged.files.len(), unstaged.files.len()), (1, 1));
+        assert!(staged.patch.contains("+dois\n") && !staged.patch.contains("três"));
+        assert!(unstaged.patch.contains("-dois\n+três\n"));
+        repo.write("a", "um\n");
+        repo.commit("base");
+    }
+}
+
+#[test]
+fn spec_0027_ca_05_every_kind_of_change_has_a_diff() {
+    let repo = Repo::new();
+    repo.write("velho nome", "um conteúdo longo o bastante\npara o Git reconhecer\n");
+    repo.write("some", "x\n");
+    repo.commit("base");
+    repo.git(&["mv", "velho nome", "ação"]);
+    std::fs::remove_file(repo.root().join("some")).unwrap();
+    repo.write("-", "traço\n");
+    repo.write("pasta/*.txt", "1\n2\n");
+    repo.write("bin", [0, 1, 2]);
+    repo.write("vazio", "");
+
+    let renamed = part(&repo, "ação", true).files;
+    assert_eq!(renamed.len(), 1);
+    assert_eq!(
+        (renamed[0].0, renamed[0].1.original_path.as_deref()),
+        (ChangeKind::Renamed, Some("velho nome"))
+    );
+    let deleted = part(&repo, "some", false).files;
+    assert_eq!((deleted[0].0, deleted[0].1.lines), (ChangeKind::Deleted, Some((0, 1))));
+    for (path, lines) in
+        [("-", Some((1, 0))), ("pasta/*.txt", Some((2, 0))), ("bin", None), ("vazio", Some((0, 0)))]
+    {
+        let diff = part(&repo, path, false);
+        let stat = FileStat { path: path.into(), original_path: None, lines };
+        assert_eq!(diff.files, [(ChangeKind::Untracked, stat)]);
+        assert!(diff.patch.starts_with("diff --git "));
+    }
+
+    let changes = reader(&repo).status().unwrap().changes;
+    let gone = changes.iter().find(|c| c.path == "vazio").unwrap();
+    std::fs::remove_file(repo.root().join("vazio")).unwrap();
+    assert!(matches!(reader(&repo).change(gone, false), Err(Error::Git { .. })));
+}
+
+/// Moves everything that is in the index, or that is not.
+fn move_all(repo: &Repo, staged: bool) {
+    let changes = reader(repo).status().unwrap().changes;
+    move_changes(&reader(repo), &changes, staged).unwrap();
+}
+
+#[test]
+fn spec_0028_ca_01_every_kind_of_change_goes_in_and_out_of_the_index() {
+    let repo = Repo::new();
+    repo.write("*.txt", "1\n");
+    repo.write("-", "2\n");
+    move_all(&repo, false);
+    assert_eq!(repo.git(&["status", "--short"]), "A  *.txt\nA  -");
+    // There is no HEAD to go back to.
+    move_all(&repo, true);
+    assert_eq!(repo.git(&["status", "--short"]), "?? *.txt\n?? -");
+
+    repo.write("velho nome", "um conteúdo longo o bastante\npara o Git reconhecer\n");
+    repo.commit("base");
+    std::fs::rename(repo.root().join("velho nome"), repo.root().join("outro")).unwrap();
+    std::fs::remove_file(repo.root().join("-")).unwrap();
+    repo.write("*.txt", "3\n");
+    move_all(&repo, false);
+    let staged = "M  *.txt\nD  -\nR  \"velho nome\" -> outro";
+    assert_eq!(repo.git(&["status", "--short"]), staged);
+    move_all(&repo, true);
+    let left = repo.git(&["status", "--porcelain=v2"]);
+    assert!(!left.lines().any(|l| l.starts_with('2')) && repo.git(&["diff", "--cached"]).is_empty());
+    assert_eq!((repo.read("*.txt").as_str(), repo.read("outro").lines().count()), ("3\n", 2));
+    assert!(!repo.root().join("velho nome").exists() && !repo.root().join("-").exists());
+}
+
+#[test]
+fn spec_0028_ca_02_a_conflict_and_another_repository_never_enter() {
+    let repo = Repo::new();
+    repo.merge_conflict("a", b"1", Some(b"2"), Some(b"3"));
+    repo.git(&["init", "-q", "dentro"]);
+    repo.write("dentro/x", "1");
+    repo.write("novo", "1");
+    move_all(&repo, false);
+    assert_eq!(repo.git(&["status", "--short"]), "UU a\nA  novo\n?? dentro/");
+}
+
+#[test]
+fn spec_0028_ca_03_a_file_that_changed_since_it_was_seen_stays() {
+    let repo = Repo::new();
+    repo.write("a", "1");
+    repo.write("b", "1");
+    repo.commit("base");
+    repo.write("a", "2");
+    repo.write("b", "2");
+    repo.git(&["add", "-A"]);
+    let seen = reader(&repo).status().unwrap().changes;
+    // Taking it out now would lose what is in the index, and nobody was asked.
+    repo.write("a", "3");
+    move_changes(&reader(&repo), &seen, true).unwrap();
+    assert_eq!(repo.git(&["status", "--short"]), "MM a\n M b");
+}
+
+#[test]
+fn spec_0028_ca_04_thousands_of_files_go_at_once() {
+    let repo = Repo::new();
+    // More than the longest command line of Windows and of macOS.
+    let folder = "pasta".repeat(40);
+    for file in 0..6000 {
+        repo.write(&format!("{folder}/{file}"), "");
+    }
+    move_all(&repo, false);
+    let changes = reader(&repo).status().unwrap().changes;
+    assert_eq!(changes.iter().filter(|c| c.staged == Some(ChangeKind::Added)).count(), 6000);
 }
 
 #[test]

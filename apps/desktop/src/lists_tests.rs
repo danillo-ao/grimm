@@ -306,3 +306,154 @@ fn spec_0023_ca_06_a_deleted_side_does_not_look_like_a_modified_one() {
         assert_eq!(colors, vec![color; count], "{word}");
     }
 }
+
+/// One file in the index and in the folder, and a new folder with two files.
+fn changed(fixture: &Fixture) {
+    let root = fixture.repository("loja");
+    let write = |path: &str, text: &str| {
+        let file = root.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    };
+    write("src/pedido.ts", "base\n");
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-qm", "base"]);
+    write("src/pedido.ts", "índice\n");
+    git(&root, &["add", "-A"]);
+    write("src/pedido.ts", "pasta\n");
+    write("gerado/um.json", "conteúdo de um\n");
+    write("gerado/dois.json", "conteúdo de dois\n");
+}
+
+#[test]
+fn spec_0027_ca_03_a_new_folder_opens_and_the_filter_looks_inside_it() {
+    let fixture = Fixture::new();
+    changed(&fixture);
+    let mut window = window();
+    // Three files, one of them in two groups.
+    wait(&mut window, |w| has(w, "Alterações 3"));
+    click(&mut window, "Alterações 3");
+    assert!(!has(&window, "um.json"));
+    click(&mut window, "Mostrar a pasta gerado/, 2 arquivos");
+    assert!(has(&window, "gerado/um.json") && has(&window, "gerado/dois.json"));
+    click(&mut window, "Recolher a pasta gerado/, 2 arquivos");
+    assert!(!has(&window, "um.json"));
+    window.get_by_label("Buscar em alterações").focus();
+    window.get_by_label("Buscar em alterações").type_text("um.json");
+    window.run_steps(3);
+    assert!(has(&window, "Ver o diff de gerado/um.json") && !has(&window, "Mostrar a pasta"));
+    assert!(!has(&window, "pedido.ts"));
+}
+
+#[test]
+fn spec_0027_ca_06_a_file_opens_the_diff_of_the_part_that_was_chosen() {
+    let fixture = Fixture::new();
+    changed(&fixture);
+    let mut window = window();
+    wait(&mut window, |w| has(w, "Alterações 3"));
+    click(&mut window, "Alterações 3");
+    for (part, before, after) in [("no índice", "-base", "+índice"), ("na pasta", "-índice", "+pasta")] {
+        click(&mut window, &format!("Ver o diff de src/pedido.ts, modificado, {part}"));
+        wait(&mut window, |w| has(w, before) && has(w, after));
+        click(&mut window, "Fechar");
+    }
+    click(&mut window, "Mostrar a pasta gerado/, 2 arquivos");
+    click(&mut window, "Ver o diff de gerado/um.json, não rastreado");
+    wait(&mut window, |w| has(w, "+conteúdo de um"));
+}
+
+#[test]
+fn spec_0027_ca_06_a_file_in_conflict_leads_to_the_conflicts() {
+    let fixture = Fixture::new();
+    fixture.conflicted();
+    let mut window = window();
+    wait(&mut window, |w| has(w, "Resolver no editor"));
+    click(&mut window, "Alterações 1");
+    assert!(!has(&window, "Resolver no editor"));
+    click(&mut window, "Ver src/pedido.ts em Conflitos");
+    assert!(has(&window, "Resolver no editor"));
+}
+
+#[test]
+fn spec_0027_ca_07_and_spec_0028_ca_07_a_long_path_keeps_the_name_and_stays_inside_the_box() {
+    let fixture = Fixture::new();
+    let root = fixture.repository("loja");
+    let folder = root.join(["pasta"; 20].join("/"));
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("antigo.ts"), "um conteúdo longo o bastante\npara o Git reconhecer\n")
+        .unwrap();
+    git(&root, &["add", "-A"]);
+    git(&root, &["commit", "-qm", "base"]);
+    std::fs::rename(folder.join("antigo.ts"), folder.join("carrinho.ts")).unwrap();
+    git(&root, &["add", "-A"]);
+    let mut window = window();
+    // The smallest window.
+    window.set_size(vec2(960.0, 600.0));
+    wait(&mut window, |w| has(w, "Alterações 1"));
+    click(&mut window, "Alterações 1");
+    let row = window.get_by_label_contains("Ver o diff de").rect();
+    // SPEC-0028 CA-07: the button has a place of its own.
+    let button = window.get_by_label_contains("Tirar pasta").rect();
+    let [path, before, state] = ["pasta/carrinho.ts", "antes pasta", "renomeado"].map(|label| {
+        let mut found = window.query_all_by_label_contains(label).map(|n| n.rect());
+        // The name of the button has the path too.
+        found.rfind(|rect| *rect != button).unwrap()
+    });
+    assert!(path.right() < before.left() && before.right() < state.left(), "{path} {before} {state}");
+    assert!(row.left() < path.left() && row.right() <= 960.0 - SPACE_6);
+    assert!(state.right() < button.left() && button.right() < row.right(), "{state} {button} {row}");
+}
+
+#[test]
+fn spec_0028_ca_06_the_buttons_move_a_file_a_folder_and_a_group() {
+    let fixture = Fixture::new();
+    changed(&fixture);
+    let root = fixture.dir.path().join("loja");
+    std::fs::write(root.join("solto.ts"), "x\n").unwrap();
+    let mut window = window();
+    wait(&mut window, |w| has(w, "Alterações 4"));
+    click(&mut window, "Alterações 4");
+    let status = || git(&root, &["status", "--short"]);
+
+    click(&mut window, "Pôr src/pedido.ts no índice");
+    wait(&mut window, |w| w.query_by_label("Na pasta").is_none());
+    assert_eq!(status(), "M  src/pedido.ts\n?? gerado/\n?? solto.ts\n");
+    click(&mut window, "Pôr a pasta gerado/ no índice");
+    wait(&mut window, |w| has(w, "Tirar gerado/um.json do índice"));
+    assert_eq!(status(), "A  gerado/dois.json\nA  gerado/um.json\nM  src/pedido.ts\n?? solto.ts\n");
+
+    window.get_by_label("Buscar em alterações").focus();
+    window.get_by_label("Buscar em alterações").type_text("gerado");
+    window.run_steps(3);
+    click(&mut window, "Tirar os encontrados do índice: No índice");
+    wait(&mut window, |w| has(w, "Pôr gerado/um.json no índice"));
+    assert_eq!(status(), "M  src/pedido.ts\n?? gerado/\n?? solto.ts\n");
+    window.get_by_label("Buscar em alterações").focus();
+    press(&mut window, Modifiers::COMMAND, Key::A);
+    press(&mut window, Modifiers::NONE, Key::Backspace);
+    click(&mut window, "Pôr tudo no índice: Não rastreados");
+    wait(&mut window, |w| w.query_by_label("Não rastreados").is_none());
+    click(&mut window, "Tirar tudo do índice: No índice");
+    wait(&mut window, |w| w.query_by_label("No índice").is_none());
+    assert_eq!(status(), " M src/pedido.ts\n?? gerado/\n?? solto.ts\n");
+}
+
+#[test]
+fn spec_0028_ca_05_only_what_loses_a_version_of_the_index_asks_first() {
+    let fixture = Fixture::new();
+    changed(&fixture);
+    let root = fixture.dir.path().join("loja");
+    let status = || git(&root, &["status", "--short", "src"]);
+    let mut window = window();
+    wait(&mut window, |w| has(w, "Alterações 3"));
+    click(&mut window, "Alterações 3");
+    click(&mut window, "Tirar src/pedido.ts do índice");
+    assert!(has(&window, "A versão de src/pedido.ts que está no índice não existe na pasta"));
+    click(&mut window, "Voltar");
+    assert_eq!(status(), "MM src/pedido.ts\n");
+    click(&mut window, "Tirar src/pedido.ts do índice");
+    click(&mut window, "Tirar do índice");
+    wait(&mut window, |w| w.query_by_label("No índice").is_none());
+    assert_eq!(status(), " M src/pedido.ts\n");
+    assert_eq!(std::fs::read_to_string(root.join("src/pedido.ts")).unwrap(), "pasta\n");
+}

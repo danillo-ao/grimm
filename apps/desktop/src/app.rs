@@ -11,13 +11,15 @@ use grimm_core::contexts::github::domain::Profile;
 use grimm_core::contexts::merge::application::OpenDocument;
 use grimm_core::contexts::merge::domain::{ConflictedFile, MergeSession, OperationKind, Side, SideState};
 use grimm_core::contexts::repository::application::Overview;
-use grimm_core::contexts::repository::domain::{Head, Insights, Stash, StashAction, Summary};
+use grimm_core::contexts::repository::domain::{
+    ChangeKind, FileChange, Head, Insights, Stash, StashAction, Summary,
+};
 
 use crate::backend::{self, ProjectView, Reply};
 use crate::inspector::{Answer, Inspector, Target};
 use crate::merge::{MergeView, Outcome, Settings};
 use crate::projects::{self, Pick, Switcher};
-use crate::sections::{self, Choice, LISTINGS, Row, Section};
+use crate::sections::{self, Choice, LISTINGS, Picked, Row, Section};
 use crate::settings::SettingsPage;
 use crate::task::Task;
 use crate::tokens::*;
@@ -88,6 +90,8 @@ enum Act {
     Take(String, Side),
     /// The stash with this hash.
     Stash(String, StashAction),
+    /// The changes to take out of the index, or to put in it.
+    Move(Vec<FileChange>, bool),
 }
 
 /// What waits for a text.
@@ -381,6 +385,33 @@ impl App {
         }
     }
 
+    /// Only asks when the version in the index would be lost (SPEC-0028).
+    fn ask_move(&mut self, ctx: &Context, root: &Path, changes: Vec<FileChange>, staged: bool) {
+        let lost: Vec<_> = changes.iter().filter(|change| change.loses_index(staged)).collect();
+        let body = match lost.as_slice() {
+            [] => return self.run_move(ctx, root, changes, staged),
+            [only] => {
+                format!("A versão de {} que está no índice não existe na pasta e se perde.", only.path)
+            }
+            _ => format!(
+                "{} arquivos têm no índice uma versão que não existe na pasta. Elas se perdem.",
+                lost.len()
+            ),
+        };
+        self.question = Some(Question {
+            title: if staged { "Tirar do índice?" } else { "Pôr a exclusão no índice?" }.into(),
+            body,
+            confirm: if staged { "Tirar do índice" } else { "Pôr no índice" },
+            danger: true,
+            action: Act::Move(changes, staged),
+        });
+    }
+
+    fn run_move(&mut self, ctx: &Context, root: &Path, changes: Vec<FileChange>, staged: bool) {
+        let root = root.to_owned();
+        self.act.start(ctx, move |answer| answer(backend::move_files(&root, &changes, staged)));
+    }
+
     fn run_stash(&mut self, ctx: &Context, root: &Path, hash: String, action: StashAction) {
         // What came back is in the changes, or in the conflicts.
         self.next_section = (action != StashAction::Drop).then_some(Section::Changes);
@@ -549,6 +580,21 @@ impl App {
                     Section::Commits => sections::commit_listing(ui, rows, &overview.commits, filter),
                     Section::Tags => sections::tags(ui, rows, &overview.tags, filter),
                     Section::Branches => sections::branches(ui, rows, overview, filter),
+                    Section::Changes => match sections::changes(ui, rows, overview, filter, self.busy()) {
+                        Some(Picked::Open(change, _)) if change.unstaged == Some(ChangeKind::Conflicted) => {
+                            self.section = Section::Conflicts;
+                            self.filter.clear();
+                            None
+                        }
+                        Some(Picked::Open(change, staged)) => {
+                            Some(Target::Change { change: change.clone(), staged })
+                        }
+                        Some(Picked::Move(changes, staged)) => {
+                            self.ask_move(ui.ctx(), &state.root, changes, staged);
+                            None
+                        }
+                        None => None,
+                    },
                     _ => {
                         sections::listing(ui, shown, rows, filter, 0.0, |_, _| {});
                         None
@@ -814,6 +860,7 @@ impl eframe::App for App {
                 self.act.start(&ctx, move |answer| answer(backend::take_side(&root, &path, side)));
             }
             Some(Act::Stash(hash, action)) => self.run_stash(&ctx, &root, hash, action),
+            Some(Act::Move(changes, staged)) => self.run_move(&ctx, &root, changes, staged),
             None => {}
         }
         match answered {

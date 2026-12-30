@@ -34,3 +34,5 @@ Fonte da verdade do comportamento do Grimm.
 | [SPEC-0024](SPEC-0024-trechos-tratados.md) | Trechos já tratados no editor de merge | Merge | Implementada |
 | [SPEC-0025](SPEC-0025-destaque-de-palavras.md) | Destaque de palavras no merge | Merge | Implementada |
 | [SPEC-0026](SPEC-0026-cor-dos-trechos-tratados.md) | Cor dos trechos tratados | Merge (desktop) | Implementada |
+| [SPEC-0027](SPEC-0027-lista-de-alteracoes.md) | Lista de alterações | Repository | Implementada |
+| [SPEC-0028](SPEC-0028-por-e-tirar-do-indice.md) | Pôr e tirar do índice | Repository | Implementada |

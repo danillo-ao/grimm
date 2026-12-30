@@ -46,8 +46,19 @@ impl Git<'_> {
         Ok(self.line(&["rev-parse", "--absolute-git-dir"])?.into())
     }
 
+    /// What a `diff` says. With `--no-index`, finding a difference is a failure of code 1.
+    pub fn difference(&self, args: &[&str]) -> Result<String> {
+        let out = self.output(args, None)?;
+        let differs = out.status.code() == Some(1) && !out.stdout.is_empty();
+        let said = if differs { out.stdout } else { Self::said(args, out)? };
+        Ok(String::from_utf8_lossy(&said).into_owned())
+    }
+
     fn checked(&self, args: &[&str], input: Option<&[u8]>) -> Result<Vec<u8>> {
-        let out = self.output(args, input)?;
+        Self::said(args, self.output(args, input)?)
+    }
+
+    fn said(args: &[&str], out: Output) -> Result<Vec<u8>> {
         if out.status.success() {
             return Ok(out.stdout);
         }

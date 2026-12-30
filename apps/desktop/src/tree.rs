@@ -1,12 +1,12 @@
 //! The commits of every branch, and the lines that join them (SPEC-0011).
 
 use eframe::egui::epaint::CubicBezierShape;
-use eframe::egui::{Color32, Rect, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
+use eframe::egui::{Color32, Rect, Stroke, Ui, pos2, vec2};
 use grimm_core::contexts::repository::domain::GraphRow;
 
-use crate::sections::{COMMIT_COLUMNS, Cell, Pills, Width, blank, cell, page, short_date, table};
+use crate::sections::{COMMIT_COLUMNS, Cell, Pills, Width, blank, cell, page, row_button, short_date, table};
 use crate::tokens::*;
-use crate::ui::{focus_ring, line};
+use crate::ui::line;
 
 /// The width of a column of the drawing.
 const LANE: f32 = 16.0;
@@ -86,17 +86,10 @@ impl Tree {
     }
 }
 
-/// The whole row is a button.
 fn open(ui: &mut Ui, row: &GraphRow, rect: Rect) -> bool {
-    let response = ui.interact(rect, ui.scope_id().with("open"), Sense::click());
     let kind = if row.commit.parents.len() > 1 { "Ver o merge" } else { "Ver o commit" };
     let label = format!("{kind} {}: {}", row.commit.hash, row.commit.subject);
-    response.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
-    if ui.rect_contains_pointer(rect) {
-        ui.painter().rect_filled(rect, RADIUS, BG_HOVER);
-    }
-    focus_ring(ui, rect.shrink(1.0), &response);
-    response.clicked()
+    row_button(ui, rect, &label)
 }
 
 fn color(lane: usize) -> Color32 {

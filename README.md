@@ -144,7 +144,7 @@ Quando um merge, rebase, cherry-pick ou revert parar em conflito:
 
 | Seção | O que faz |
 | --- | --- |
-| Alterações | Lista os arquivos alterados, com o estado no índice e na pasta |
+| Alterações | Separa o que está no índice, na pasta e sem rastreio, mostra o diff de cada arquivo e põe ou tira do índice |
 | Commits, Tags e Remotes | Listas com busca; commits e tags abrem os detalhes do commit |
 | Stashes | Guarda, aplica, aplica e remove, exclui ou cria uma branch a partir do stash |
 | Perfil do GitHub | Contribuições e repositórios da conta conectada. Só aparece com a conta conectada |

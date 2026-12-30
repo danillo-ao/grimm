@@ -28,6 +28,7 @@
 | Branch antiga | `Branch::is_stale` | Branch sem commit nos últimos 90 dias; as outras são ativas |
 | Distância | `Distance` | Quantos commits uma branch tem a mais (à frente) e a menos (atrás) que outra |
 | Integrada | `Distance` com `ahead` zero | Branch sem nenhum commit que falte na padrão |
+| Pasta nova | `untracked_folders` | Pasta em que o Git não acompanha nenhum arquivo |
 | Última busca | `last_fetch` | Quando um `git fetch` rodou neste repositório pela última vez; uma busca do Grimm que falha não conta |
 | Análises | `Insights` | O que o histórico dos últimos 360 dias diz do projeto |
 | Período | `Insights::periods` | Janela de 30 dias; a última termina no fim do dia de hoje |

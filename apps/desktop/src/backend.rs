@@ -15,9 +15,11 @@ use grimm_core::contexts::merge::application::{Merges, OpenDocument};
 use grimm_core::contexts::merge::domain::{MergeSession, Side, SideCommits, Whitespace};
 use grimm_core::contexts::merge::infrastructure::GitMergeRepository;
 use grimm_core::contexts::repository::application::{
-    self as repository, Overview, RepositoryReader, act_on_stash, overview, save_stash, summary,
+    self as repository, Overview, RepositoryReader, act_on_stash, move_changes, overview, save_stash, summary,
 };
-use grimm_core::contexts::repository::domain::{CommitDetails, Comparison, Insights, StashAction, Summary};
+use grimm_core::contexts::repository::domain::{
+    CommitDetails, Comparison, Diff, FileChange, Insights, StashAction, Summary,
+};
 use grimm_core::contexts::repository::infrastructure::GitRepository;
 use grimm_core::contexts::settings::application::SettingsStore;
 use grimm_core::contexts::settings::domain::Settings;
@@ -114,6 +116,14 @@ pub fn insights(root: &Path) -> Reply<Insights> {
 
 pub fn commit(root: &Path, hash: &str) -> Reply<CommitDetails> {
     GitRepository { root: active(root)? }.commit(hash).map_err(message)
+}
+
+pub fn change(root: &Path, change: &FileChange, staged: bool) -> Reply<Diff> {
+    GitRepository { root: active(root)? }.change(change, staged).map_err(message)
+}
+
+pub fn move_files(root: &Path, changes: &[FileChange], staged: bool) -> Reply<()> {
+    move_changes(&GitRepository { root: active(root)? }, changes, staged).map_err(message)
 }
 
 pub fn compare(root: &Path, base: &str, branch: &str) -> Reply<Comparison> {

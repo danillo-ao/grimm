@@ -11,7 +11,7 @@ pub enum Head {
     Unborn(String),
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ChangeKind {
     Added,
     Modified,
@@ -23,7 +23,7 @@ pub enum ChangeKind {
     Conflicted,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct FileChange {
     pub path: String,
     pub original_path: Option<String>,
@@ -35,6 +35,31 @@ impl FileChange {
     /// The one kind that sums the file up: what is staged says more than what came after it.
     pub fn kind(&self) -> Option<ChangeKind> {
         self.staged.or(self.unstaged)
+    }
+
+    /// Another repository, whose files Git does not read.
+    pub fn is_repository(&self) -> bool {
+        self.path.ends_with('/')
+    }
+
+    /// Whether it can leave the index, when `staged`, or go into it. A conflict cannot: Git would take it
+    /// as resolved.
+    pub fn can_move(&self, staged: bool) -> bool {
+        let part = if staged { self.staged } else { self.unstaged };
+        part.is_some_and(|kind| kind != ChangeKind::Conflicted) && !self.is_repository()
+    }
+
+    /// Whether moving it throws away a version that is only in the index (SPEC-0028).
+    pub fn loses_index(&self, staged: bool) -> bool {
+        self.staged.is_some()
+            && if staged { self.unstaged.is_some() } else { self.unstaged == Some(ChangeKind::Deleted) }
+    }
+
+    /// The names of a part. Without the one it had, a renamed file would look like a new one.
+    pub fn names(&self, staged: bool) -> impl Iterator<Item = &str> {
+        let kind = if staged { self.staged } else { self.unstaged };
+        let before = self.original_path.as_deref().filter(|_| kind == Some(ChangeKind::Renamed));
+        before.into_iter().chain([self.path.as_str()])
     }
 }
 
@@ -275,6 +300,31 @@ mod tests {
             "fatal: could not read Password for 'https://ghp_x@github.com': terminal\nssh://git:s@h/a b@c";
         let shown = "fatal: could not read Password for 'https://github.com': terminal\nssh://git@h/a b@c";
         assert_eq!(hide_credentials(said), shown);
+    }
+
+    #[test]
+    fn spec_0028_ca_02_and_ca_05_what_can_move_and_what_would_be_lost() {
+        use ChangeKind::{Added, Conflicted, Deleted, Modified, Untracked};
+        let change = |path: &str, staged, unstaged| FileChange {
+            path: path.into(),
+            original_path: None,
+            staged,
+            unstaged,
+        };
+        // Each answer is for taking out of the index and then for putting in it.
+        for (change, moves, loses) in [
+            (change("a", Some(Modified), None), [true, false], [false, false]),
+            (change("a", None, Some(Modified)), [false, true], [false, false]),
+            (change("a", None, Some(Deleted)), [false, true], [false, false]),
+            (change("a", None, Some(Untracked)), [false, true], [false, false]),
+            (change("a", Some(Modified), Some(Modified)), [true, true], [true, false]),
+            (change("a", Some(Added), Some(Deleted)), [true, true], [true, true]),
+            (change("a", None, Some(Conflicted)), [false, false], [false, false]),
+            (change("a/", None, Some(Untracked)), [false, false], [false, false]),
+        ] {
+            assert_eq!([true, false].map(|staged| change.can_move(staged)), moves, "{change:?}");
+            assert_eq!([true, false].map(|staged| change.loses_index(staged)), loses, "{change:?}");
+        }
     }
 
     #[test]

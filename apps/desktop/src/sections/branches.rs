@@ -1,6 +1,6 @@
 //! The branches, as on their page on GitHub (SPEC-0018).
 
-use eframe::egui::{Align2, Id, Role, WidgetInfo};
+use eframe::egui::{Align2, Id};
 use grimm_core::contexts::repository::domain::Branch;
 
 use super::*;
@@ -307,6 +307,7 @@ mod tests {
         };
         let overview = Overview {
             status: Status { head: Head::Branch("atual".into()), changes: Vec::new() },
+            untracked_folders: Vec::new(),
             branches: vec![
                 branch("atual", false, 200),
                 branch("nova", false, 1),
